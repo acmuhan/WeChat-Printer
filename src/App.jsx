@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Braces, FileText, Printer, Radio, Settings } from 'lucide-react';
 import NoticeBanner from './components/NoticeBanner.jsx';
@@ -15,6 +15,7 @@ export default function App() {
   const app = usePrinterApp();
   const location = useLocation();
   const developerMode = location.pathname === '/developer';
+  const previousPath = useRef(null);
 
   useEffect(() => {
     if (developerMode) app.enterDeveloperMode();
@@ -28,9 +29,12 @@ export default function App() {
       '/settings': ['图床与存储', app.storageMode === 'local' ? '当前从本地 config.json 读取配置。' : '当前使用浏览器存储。保存图床设置后才会切换存储位置。'],
     };
     const next = defaults[location.pathname] || defaults['/'];
+    const pathChanged = previousPath.current !== location.pathname;
+    previousPath.current = location.pathname;
     if (app.noticeState.type === 'error') return;
+    if (!pathChanged && app.noticeState.title !== '图床与存储') return;
     app.showNotice('info', next[0], next[1]);
-  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.pathname, app.storageMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const serverLabel = app.serverOnline === null ? '正在检测本地服务' : app.serverOnline ? '本地服务已连接' : '本地服务未连接';
   const telegramLabel = app.telegramRuntime.status === 'active' ? 'Telegram 监听中' : app.telegramRuntime.status === 'retrying' ? 'Telegram 重试中' : app.telegramRuntime.status === 'error' ? 'Telegram 监听异常' : '';
@@ -52,10 +56,10 @@ export default function App() {
           <NavLink to="/developer" className={navClass}><Braces size={16} /><span>开发者模式</span></NavLink>
           <NavLink to="/settings" className={navClass}><Settings size={16} /><span>设置</span></NavLink>
         </nav>
-        <div className="topbar-meta">
-          <span className={`connection-dot${app.serverOnline ? ' online' : app.serverOnline === false ? ' offline' : ''}`} />
+        <div className="topbar-meta" aria-live="polite">
+          <span className={`connection-dot${app.serverOnline ? ' online' : app.serverOnline === false ? ' offline' : ''}`} aria-hidden="true" />
           <span>{serverLabel}</span>
-          {telegramLabel ? <><span className="meta-divider" /><span>{telegramLabel}</span></> : null}
+          {telegramLabel ? <><span className="meta-divider" aria-hidden="true" /><span>{telegramLabel}</span></> : null}
         </div>
       </header>
 

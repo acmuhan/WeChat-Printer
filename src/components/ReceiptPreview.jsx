@@ -32,7 +32,11 @@ function BinaryImage({ item }) {
           return;
         }
         const imageUrl = (item.url || '').trim();
-        if (!imageUrl) return;
+        if (!imageUrl) {
+          canvas.width = 0;
+          canvas.height = 0;
+          return;
+        }
         const cached = previewCache.get(imageUrl);
         if (cached) {
           drawBinaryPreview(cached, canvas);
@@ -174,28 +178,42 @@ function PreviewFromPayload({ payload }) {
         </div>
       );
     }
-    if (node?.text?.column) {
+    if (node?.text) {
+      if (!Array.isArray(node.text.column)) {
+        return <p className="receipt-empty" key={index}>无法预览：text.column 必须是数组。</p>;
+      }
       const values = node.text.column.map((column) => column?.value || '');
       if (values.length === 1 && values[0] === '__EOL__') return <div className="receipt-eol" aria-label="空行" key={index} />;
       return <TextBlock item={{ columns: values }} key={index} />;
     }
     if (node?.content) {
+      if (node.content.column_align != null && !Array.isArray(node.content.column_align)) {
+        return <p className="receipt-empty" key={index}>无法预览：content.column_align 必须是数组。</p>;
+      }
+      if (node.content.lines?.linelist != null && !Array.isArray(node.content.lines.linelist)) {
+        return <p className="receipt-empty" key={index}>无法预览：content.lines.linelist 必须是数组。</p>;
+      }
       const columns = (node.content.column_align || []).map((column) => ({
         width: column.column_width,
         alignment: column.style?.justification ?? 1,
       }));
-      const rows = (node.content.lines?.linelist || []).map((line) => line.column || []);
+      const linelist = node.content.lines?.linelist || [];
+      if (linelist.some((line) => line?.column != null && !Array.isArray(line.column))) {
+        return <p className="receipt-empty" key={index}>无法预览：表格行的 column 必须是数组。</p>;
+      }
+      const rows = linelist.map((line) => line.column || []);
       const maxcolumn = Number(node.content.maxcolumn) || columns.length || 1;
       if (maxcolumn <= 1) {
-        return (
+        const alignment = columns[0]?.alignment ?? node.content.style?.justification ?? 1;
+        return rows.map((row, rowIndex) => (
           <ScaledTextBlock
-            key={index}
-            text={(rows[0] && rows[0][0]) || ''}
-            alignment={node.content.style?.justification ?? 1}
+            key={`${index}-${rowIndex}`}
+            text={row[0] || ''}
+            alignment={alignment}
             height={node.content.style?.height}
             width={node.content.style?.width}
           />
-        );
+        ));
       }
       return <TableBlock key={index} columns={columns.length ? columns : Array.from({ length: maxcolumn }, () => ({ alignment: 1 }))} rows={rows} height={node.content.style?.height} width={node.content.style?.width} />;
     }

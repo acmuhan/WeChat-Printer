@@ -4,6 +4,8 @@ import { X } from 'lucide-react';
 export default function Modal({ open, title, kicker, onClose, children, wide = false }) {
   const dialogRef = useRef(null);
   const lastFocus = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -15,7 +17,7 @@ export default function Modal({ open, title, kicker, onClose, children, wide = f
     function onKey(event) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
@@ -38,7 +40,7 @@ export default function Modal({ open, title, kicker, onClose, children, wide = f
       document.removeEventListener('keydown', onKey);
       if (lastFocus.current && typeof lastFocus.current.focus === 'function') lastFocus.current.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

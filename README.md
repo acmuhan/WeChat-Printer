@@ -18,7 +18,7 @@
 
 ## 系统要求
 
-- Node.js 18+
+- Node.js 20.19+ 或 22.12+
 - 现代浏览器
 - 已绑定微信收款设备的微信小票机
 - 如需要处理 Telegram sticker 则需安装 `ffmpeg`（WebM 抽帧还需 `ffprobe`）

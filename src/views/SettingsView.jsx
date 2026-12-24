@@ -1,30 +1,39 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
 import { DEFAULT_CACHE_EXPIRE_DAYS } from '../lib/constants.js';
 import { normalizeCacheExpireDays } from '../lib/storage.js';
 
+function formFromHost(imageHost) {
+  return {
+    provider: imageHost.provider || 'imgchr',
+    baseUrl: imageHost.baseUrl || '',
+    token: imageHost.token || '',
+    authCode: imageHost.authCode || '',
+    uploadChannel: imageHost.uploadChannel || '',
+    cacheExpireDays: normalizeCacheExpireDays(imageHost.cacheExpireDays),
+    deleteExpiredCache: imageHost.deleteExpiredCache === true,
+  };
+}
+
 export default function SettingsView({ app }) {
-  const [form, setForm] = useState({
-    provider: app.imageHost.provider || 'imgchr',
-    baseUrl: app.imageHost.baseUrl || '',
-    token: app.imageHost.token || '',
-    authCode: app.imageHost.authCode || '',
-    uploadChannel: app.imageHost.uploadChannel || '',
-    cacheExpireDays: normalizeCacheExpireDays(app.imageHost.cacheExpireDays),
-    deleteExpiredCache: app.imageHost.deleteExpiredCache === true,
-  });
+  const [form, setForm] = useState(() => formFromHost(app.imageHost));
+  const dirtyRef = useRef({});
 
   useEffect(() => {
-    setForm({
-      provider: app.imageHost.provider || 'imgchr',
-      baseUrl: app.imageHost.baseUrl || '',
-      token: app.imageHost.token || '',
-      authCode: app.imageHost.authCode || '',
-      uploadChannel: app.imageHost.uploadChannel || '',
-      cacheExpireDays: normalizeCacheExpireDays(app.imageHost.cacheExpireDays),
-      deleteExpiredCache: app.imageHost.deleteExpiredCache === true,
+    const next = formFromHost(app.imageHost);
+    setForm((current) => {
+      const merged = { ...next };
+      Object.keys(dirtyRef.current).forEach((key) => {
+        if (dirtyRef.current[key]) merged[key] = current[key];
+      });
+      return merged;
     });
   }, [app.imageHost]);
+
+  function updateForm(patch) {
+    Object.keys(patch).forEach((key) => { dirtyRef.current[key] = true; });
+    setForm((current) => ({ ...current, ...patch }));
+  }
 
   const storageCopy = app.storageMode === 'local'
     ? '当前从本地 config.json 读取。'
@@ -49,7 +58,12 @@ export default function SettingsView({ app }) {
       <div className="settings-layout">
         <section className="panel">
           <div className="panel-heading"><div><p className="kicker">存储与图床</p><h2>图床设置</h2></div></div>
-          <form onSubmit={(event) => { event.preventDefault(); app.saveImageHost(form); }}>
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const saved = await app.saveImageHost(form);
+            if (saved) dirtyRef.current = {};
+          }}
+          >
             <label className="field">
               <span>配置存储位置</span>
               <select value={app.pendingStorageMode} onChange={(event) => app.setPendingStorageMode(event.target.value === 'local' ? 'local' : 'browser')}>
@@ -60,21 +74,21 @@ export default function SettingsView({ app }) {
             <p className="help">{pendingCopy}</p>
             <label className="field">
               <span>图床服务</span>
-              <select value={form.provider} onChange={(event) => setForm((current) => ({ ...current, provider: event.target.value === 'cfbed' ? 'cfbed' : 'imgchr' }))}>
+              <select value={form.provider} onChange={(event) => updateForm({ provider: event.target.value === 'cfbed' ? 'cfbed' : 'imgchr' })}>
                 <option value="imgchr">路过图床（Imgchr）</option>
                 <option value="cfbed">CloudFlare ImgBed</option>
               </select>
             </label>
             {form.provider === 'cfbed' ? (
               <>
-                <label className="field"><span>站点地址 <em>必填</em></span><input type="url" value={form.baseUrl} onChange={(event) => setForm((current) => ({ ...current, baseUrl: event.target.value }))} placeholder="例如：https://img.example.com" /></label>
+                <label className="field"><span>站点地址 <em>必填</em></span><input type="url" value={form.baseUrl} onChange={(event) => updateForm({ baseUrl: event.target.value })} placeholder="例如：https://img.example.com" /></label>
                 <div className="double-grid">
-                  <label className="field"><span>API Token</span><input type="password" value={form.token} onChange={(event) => setForm((current) => ({ ...current, token: event.target.value }))} autoComplete="off" /></label>
-                  <label className="field"><span>上传认证码</span><input type="password" value={form.authCode} onChange={(event) => setForm((current) => ({ ...current, authCode: event.target.value }))} autoComplete="off" /></label>
+                  <label className="field"><span>API Token</span><input type="password" value={form.token} onChange={(event) => updateForm({ token: event.target.value })} autoComplete="off" /></label>
+                  <label className="field"><span>上传认证码</span><input type="password" value={form.authCode} onChange={(event) => updateForm({ authCode: event.target.value })} autoComplete="off" /></label>
                 </div>
                 <label className="field compact">
                   <span>上传渠道</span>
-                  <select value={form.uploadChannel} onChange={(event) => setForm((current) => ({ ...current, uploadChannel: event.target.value }))}>
+                  <select value={form.uploadChannel} onChange={(event) => updateForm({ uploadChannel: event.target.value })}>
                     <option value="">使用站点默认渠道</option>
                     <option value="telegram">Telegram</option>
                     <option value="cfr2">Cloudflare R2</option>
@@ -84,8 +98,8 @@ export default function SettingsView({ app }) {
                     <option value="webdav">WebDAV</option>
                   </select>
                 </label>
-                <label className="field compact"><span>缓存过期天数</span><input type="number" min="0" max="36500" value={form.cacheExpireDays} onChange={(event) => setForm((current) => ({ ...current, cacheExpireDays: event.target.value }))} /></label>
-                <label className="switch-row"><input type="checkbox" checked={form.deleteExpiredCache} onChange={(event) => setForm((current) => ({ ...current, deleteExpiredCache: event.target.checked }))} /><span>自动删除过期远程图片</span></label>
+                <label className="field compact"><span>缓存过期天数</span><input type="number" min="0" max="36500" value={form.cacheExpireDays} onChange={(event) => updateForm({ cacheExpireDays: event.target.value })} /></label>
+                <label className="switch-row"><input type="checkbox" checked={form.deleteExpiredCache} onChange={(event) => updateForm({ deleteExpiredCache: event.target.checked })} /><span>自动删除过期远程图片</span></label>
               </>
             ) : (
               <p className="help">路过图床无需额外配置。相同 Telegram 媒体默认缓存 {DEFAULT_CACHE_EXPIRE_DAYS} 天。</p>

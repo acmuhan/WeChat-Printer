@@ -2243,6 +2243,16 @@ const server = http.createServer((req, res) => {
     proxyImage(res, requestUrl);
     return;
   }
+  if (requestUrl.pathname === '/api' || requestUrl.pathname.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+  if (STATIC_ROOT !== DIST_ROOT) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Frontend build missing. Run npm install && npm run build.');
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD, POST' });
     res.end('Method not allowed');

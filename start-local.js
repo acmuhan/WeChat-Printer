@@ -8,12 +8,19 @@ const HOST = process.env.HOST || '127.0.0.1';
 const root = __dirname;
 const distIndex = path.join(root, 'dist', 'index.html');
 
+function runNpm(args) {
+  if (process.platform === 'win32') {
+    return spawnSync('cmd.exe', ['/d', '/s', '/c', 'npm', ...args], { cwd: root, stdio: 'inherit', windowsHide: true });
+  }
+  return spawnSync('npm', args, { cwd: root, stdio: 'inherit' });
+}
+
 if (!fs.existsSync(distIndex)) {
   if (!fs.existsSync(path.join(root, 'node_modules'))) {
-    const install = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install'], { cwd: root, stdio: 'inherit' });
+    const install = runNpm(['install']);
     if (install.status !== 0) process.exit(install.status || 1);
   }
-  const build = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
+  const build = runNpm(['run', 'build']);
   if (build.status !== 0) process.exit(build.status || 1);
 }
 

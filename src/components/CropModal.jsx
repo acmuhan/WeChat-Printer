@@ -10,11 +10,16 @@ export default function CropModal({ file, item, onClose, onApply }) {
   const dragRef = useRef(null);
 
   useEffect(() => {
+    setCropState(null);
+    dragRef.current = null;
     if (!file) return undefined;
+    let cancelled = false;
     const reader = new FileReader();
     reader.onload = () => {
+      if (cancelled) return;
       const image = new Image();
       image.onload = () => {
+        if (cancelled) return;
         const maxDisplay = 320;
         const scale = Math.min(maxDisplay / image.width, maxDisplay / image.height);
         const displayWidth = Math.max(1, Math.round(image.width * scale));
@@ -40,7 +45,7 @@ export default function CropModal({ file, item, onClose, onApply }) {
       image.src = reader.result;
     };
     reader.readAsDataURL(file);
-    return undefined;
+    return () => { cancelled = true; };
   }, [file, item]);
 
   useEffect(() => {
@@ -97,16 +102,20 @@ export default function CropModal({ file, item, onClose, onApply }) {
       });
       return;
     }
-    const delta = Math.max(dx, dy, -dx, -dy);
-    const nextSize = dragRef.current.handle.includes('n') || dragRef.current.handle.includes('w')
-      ? dragRef.current.start.size - delta
-      : dragRef.current.start.size + delta;
+    const handle = dragRef.current.handle;
+    const start = dragRef.current.start;
+    const outward = handle === 'nw' ? Math.max(-dx, -dy)
+      : handle === 'ne' ? Math.max(dx, -dy)
+        : handle === 'sw' ? Math.max(-dx, dy)
+          : Math.max(dx, dy);
     const maxSize = Math.min(cropState.displayWidth, cropState.displayHeight);
-    const size = clamp(nextSize, 1, maxSize);
+    const size = clamp(start.size + outward, 1, maxSize);
+    const nextX = handle.includes('w') ? start.x + start.size - size : start.x;
+    const nextY = handle.includes('n') ? start.y + start.size - size : start.y;
     updateCrop({
       size,
-      x: clamp(cropState.crop.x, cropState.offsetX, cropState.offsetX + cropState.displayWidth - size),
-      y: clamp(cropState.crop.y, cropState.offsetY, cropState.offsetY + cropState.displayHeight - size),
+      x: clamp(nextX, cropState.offsetX, cropState.offsetX + cropState.displayWidth - size),
+      y: clamp(nextY, cropState.offsetY, cropState.offsetY + cropState.displayHeight - size),
     });
   }
 

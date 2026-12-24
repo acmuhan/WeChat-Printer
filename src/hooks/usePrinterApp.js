@@ -5,6 +5,8 @@ import {
   DEFAULT_IMAGE_HOST,
   DEFAULT_TELEGRAM,
   DEVICE_DRAFT_KEY,
+  IMAGE_HOST_KEY,
+  SAVED_DEVICES_KEY,
   STORAGE_MODE_KEY,
   TELEGRAM_API_KEY,
   TELEGRAM_DRAFT_KEY,
@@ -13,7 +15,7 @@ import {
   UINT32_MAX,
 } from '../lib/constants.js';
 import { defaultContentItems } from '../lib/items.js';
-import { buildPayload, generatedJson, validateDeveloperJson } from '../lib/payload.js';
+import { buildPayload, developerPreviewIssue, generatedJson, validateDeveloperJson } from '../lib/payload.js';
 import {
   applyServerConfig,
   browserStorageMode,
@@ -61,6 +63,9 @@ export function usePrinterApp() {
   const [deviceVersion, setDeviceVersion] = useState(0);
   const hydrating = useRef(true);
   const saveTimer = useRef(null);
+  const pendingLocalSave = useRef(null);
+  const autosaveSuspended = useRef(false);
+  const inflightSave = useRef(Promise.resolve());
   const lastCleanupNotice = useRef('');
   const storageModeRef = useRef(storageMode);
   storageModeRef.current = storageMode;
@@ -144,17 +149,24 @@ export function usePrinterApp() {
   }, [blacklist]);
 
   const scheduleLocalConfigSave = useCallback((config) => {
-    if (storageModeRef.current !== 'local' || hydrating.current) return;
+    if (storageModeRef.current !== 'local' || autosaveSuspended.current) return;
     const next = config || currentConfig();
+    if (hydrating.current) {
+      pendingLocalSave.current = next;
+      return;
+    }
     setLocalConfig(next);
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      try {
-        const response = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
-        if (!response.ok) throw new Error('本地配置文件写入失败');
-      } catch (error) {
-        showNotice('error', '本地配置保存失败', error.message);
-      }
+    saveTimer.current = setTimeout(() => {
+      if (autosaveSuspended.current || storageModeRef.current !== 'local') return;
+      inflightSave.current = (async () => {
+        try {
+          const response = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+          if (!response.ok) throw new Error('本地配置文件写入失败');
+        } catch (error) {
+          showNotice('error', '本地配置保存失败', error.message);
+        }
+      })();
     }, 250);
   }, [currentConfig, showNotice]);
 
@@ -189,8 +201,12 @@ export function usePrinterApp() {
     if (!cleanup?.permissionDisabled) return false;
     const message = cleanup.notice || 'CloudFlare ImgBed API Token 未配置或没有 delete 权限，已自动关闭自动删除过期图片。';
     setImageHost((current) => {
-      if (current.deleteExpiredCache) return { ...current, deleteExpiredCache: false };
-      return current;
+      if (!current.deleteExpiredCache) return current;
+      const next = { ...current, deleteExpiredCache: false };
+      if (storageModeRef.current !== 'local') {
+        try { localStorage.setItem(IMAGE_HOST_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      }
+      return next;
     });
     if (message !== lastCleanupNotice.current) {
       lastCleanupNotice.current = message;
@@ -249,6 +265,11 @@ export function usePrinterApp() {
         }
       } finally {
         hydrating.current = false;
+        if (pendingLocalSave.current && storageModeRef.current === 'local' && !autosaveSuspended.current) {
+          const queued = pendingLocalSave.current;
+          pendingLocalSave.current = null;
+          scheduleLocalConfigSave(queued);
+        }
       }
       if (!configLoaded) {
         try { await syncImageHostSettings(); } catch { /* server may still be starting */ }
@@ -333,7 +354,8 @@ export function usePrinterApp() {
       scheduleLocalConfigSave(config);
       setLocalConfig(config);
     } else {
-      localStorage.removeItem(DEVICE_DRAFT_KEY);
+      writeDraft(DEVICE_DRAFT_KEY, { sn: '', sid: '', accountType: '' });
+      localStorage.removeItem(SAVED_DEVICES_KEY);
     }
     setDeviceVersion((value) => value + 1);
     showNotice('info', '设备已删除', '已清除唯一共享 device 的设备信息。');
@@ -393,9 +415,10 @@ export function usePrinterApp() {
     try {
       let items = contentItems;
       if (!developerMode) {
-        const nextItems = [...contentItems];
-        for (let index = 0; index < nextItems.length; index += 1) {
-          const item = nextItems[index];
+        const snapshot = contentItems.map((item) => ({ ...item }));
+        const uploaded = [];
+        for (let index = 0; index < snapshot.length; index += 1) {
+          const item = snapshot[index];
           if (item.type !== 'image' || !item.processedDataUrl || item.uploadedUrl) continue;
           showNotice('info', '正在上传图片', '正在将处理后的图片上传到当前图床，请稍候。');
           const uploadResponse = await fetch('/api/image-host/upload', {
@@ -405,10 +428,16 @@ export function usePrinterApp() {
           });
           const uploadResult = await uploadResponse.json().catch(() => ({}));
           if (!uploadResponse.ok || !uploadResult.directUrl) throw new Error(uploadResult.error || '图片上传失败');
-          nextItems[index] = { ...item, url: uploadResult.directUrl, uploadedUrl: uploadResult.directUrl };
+          snapshot[index] = { ...item, url: uploadResult.directUrl, uploadedUrl: uploadResult.directUrl };
+          uploaded.push({ id: item.id, processedDataUrl: item.processedDataUrl, url: uploadResult.directUrl });
         }
-        items = nextItems;
-        setContentItems(nextItems);
+        items = snapshot;
+        if (uploaded.length) {
+          setContentItems((current) => current.map((item) => {
+            const match = uploaded.find((entry) => entry.id === item.id && entry.processedDataUrl === item.processedDataUrl);
+            return match ? { ...item, url: match.url, uploadedUrl: match.url } : item;
+          }));
+        }
       }
       const requestPayload = developerMode ? developerPayload : buildPayload(device, items);
       const response = await fetch(`${API_URL}${encodeURIComponent(developerMode ? requestPayload.sid : requestSid)}`, {
@@ -545,15 +574,22 @@ export function usePrinterApp() {
   const saveImageHost = useCallback(async (formSettings) => {
     if (formSettings.provider === 'cfbed' && !formSettings.baseUrl) {
       showNotice('error', '无法保存图床设置', '请填写 CloudFlare ImgBed 站点地址。');
-      return;
+      return false;
     }
     setSavingHost(true);
+    const targetMode = pendingStorageMode === 'local' ? 'local' : 'browser';
+    const switchingToBrowser = storageMode === 'local' && targetMode === 'browser';
+    if (switchingToBrowser) {
+      autosaveSuspended.current = true;
+      clearTimeout(saveTimer.current);
+      pendingLocalSave.current = null;
+      try { await inflightSave.current; } catch { /* previous write already reported */ }
+    }
     try {
       const settings = formSettings.provider === 'cfbed'
         ? { ...formSettings, cacheExpireDays: normalizeCacheExpireDays(formSettings.cacheExpireDays), deleteExpiredCache: formSettings.deleteExpiredCache === true }
         : { ...DEFAULT_IMAGE_HOST };
       setImageHost(settings);
-      const targetMode = pendingStorageMode === 'local' ? 'local' : 'browser';
       const config = currentConfig();
       config.imageHost = settings;
       if (targetMode === 'local') {
@@ -570,22 +606,26 @@ export function usePrinterApp() {
         setLocalConfig(null);
       }
       setStorageMode(targetMode);
+      storageModeRef.current = targetMode;
       localStorage.setItem(STORAGE_MODE_KEY, targetMode);
       lastCleanupNotice.current = '';
       const syncResult = await syncImageHostSettings(settings);
-      if (syncResult.disabled) return;
+      if (syncResult.disabled) return true;
       const cacheText = settings.provider === 'cfbed'
         ? (settings.cacheExpireDays === 0 ? '缓存永不过期' : `缓存 ${settings.cacheExpireDays} 天后重新上传`)
         : '缓存 7 天后重新上传';
       const deleteText = settings.deleteExpiredCache ? '，并每天本地 0 点（当天启动未检查时补做）自动删除过期远程图片' : '';
       const providerText = settings.provider === 'cfbed' ? 'CloudFlare ImgBed' : '路过图床';
       showNotice('success', '图床设置已保存', `后续图片和 Telegram sticker 将上传到${providerText}，${cacheText}${deleteText}。当前配置保存在${targetMode === 'local' ? '本地 config.json' : '当前浏览器'}。`);
+      return true;
     } catch (error) {
       showNotice('error', '图床设置保存失败', error.message);
+      return false;
     } finally {
+      autosaveSuspended.current = false;
       setSavingHost(false);
     }
-  }, [currentConfig, pendingStorageMode, showNotice, syncImageHostSettings]);
+  }, [currentConfig, pendingStorageMode, showNotice, storageMode, syncImageHostSettings]);
 
   const enterDeveloperMode = useCallback(() => {
     setDeveloperJson(jsonText);
@@ -604,7 +644,11 @@ export function usePrinterApp() {
     setDeveloperDirty(true);
     notifyUnsupported(value);
     const validation = validateDeveloperJson(value);
-    setDeveloperStatus({ message: validation.ok ? 'JSON 格式正确，预览已按 JSON 更新' : validation.message, type: validation.ok ? 'valid' : 'invalid' });
+    const previewIssue = validation.ok ? developerPreviewIssue(validation.value) : '';
+    setDeveloperStatus({
+      message: !validation.ok ? validation.message : previewIssue ? `JSON 可以解析，但预览无法显示：${previewIssue}` : 'JSON 格式正确，预览已按 JSON 更新',
+      type: validation.ok && !previewIssue ? 'valid' : 'invalid',
+    });
   }, [notifyUnsupported]);
 
   useEffect(() => {

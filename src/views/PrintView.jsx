@@ -1,26 +1,53 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Eraser, FileInput, Printer, RotateCcw, Save, Send, Trash2 } from 'lucide-react';
 import ContentEditor from '../components/ContentEditor.jsx';
 import CropModal from '../components/CropModal.jsx';
 import Modal from '../components/Modal.jsx';
 import ReceiptPreview from '../components/ReceiptPreview.jsx';
-import { validateDeveloperJson } from '../lib/payload.js';
+import { developerPreviewIssue, validateDeveloperJson } from '../lib/payload.js';
 
 export default function PrintView({ app, developerMode }) {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [cropTarget, setCropTarget] = useState(null);
+  const [lastValidDeveloperPayload, setLastValidDeveloperPayload] = useState(null);
+  const itemsRef = useRef(app.contentItems);
+  itemsRef.current = app.contentItems;
+  const cropItem = cropTarget ? app.contentItems.find((item) => item.id === cropTarget.id) : null;
+
+  useEffect(() => {
+    if (!developerMode) {
+      setLastValidDeveloperPayload(null);
+      return;
+    }
+    const validation = validateDeveloperJson(app.developerJson);
+    if (validation.ok && !developerPreviewIssue(validation.value)) setLastValidDeveloperPayload(validation.value);
+  }, [app.developerJson, developerMode]);
+
   const developerPreview = useMemo(() => {
     if (!developerMode) return { payload: null, label: '预览来自当前票面内容。' };
     const validation = validateDeveloperJson(app.developerJson);
-    if (!validation.ok) return { payload: null, fallback: true, label: 'JSON 无效，预览仍显示上一份有效票面内容。修正 JSON 后会按请求内容更新预览。' };
+    if (!validation.ok) {
+      return {
+        payload: lastValidDeveloperPayload,
+        label: lastValidDeveloperPayload
+          ? 'JSON 无效，预览仍显示上一份有效票面内容。修正 JSON 后会按请求内容更新预览。'
+          : 'JSON 无效，预览仍显示当前票面内容。修正 JSON 后会按请求内容更新预览。',
+      };
+    }
+    if (developerPreviewIssue(validation.value)) {
+      return { payload: validation.value, label: 'JSON 可以解析，但部分节点结构无法预览。请按预览中的说明修正。' };
+    }
     return { payload: validation.value, label: '预览来自当前开发者 JSON，而不是左侧表单。本地未上传图片可能不会出现在 JSON 预览中。' };
-  }, [app.developerJson, developerMode]);
+  }, [app.developerJson, developerMode, lastValidDeveloperPayload]);
 
-  async function openImageEditor(item, index) {
+  async function openImageEditor(item) {
+    const itemId = item.id;
+    const stillPresent = () => itemsRef.current.some((entry) => entry.id === itemId);
     if (item.processedDataUrl && item.sourceDataUrl) {
       const blob = await (await fetch(item.sourceDataUrl)).blob();
-      setCropTarget({ file: new File([blob], 'receipt-image', { type: blob.type || 'image/png' }), index });
+      if (!stillPresent()) return;
+      setCropTarget({ file: new File([blob], 'receipt-image', { type: blob.type || 'image/png' }), id: itemId });
       return;
     }
     if (item.url && !item.processedDataUrl) {
@@ -28,7 +55,8 @@ export default function PrintView({ app, developerMode }) {
         const response = await fetch(`/api/image?url=${encodeURIComponent(item.url.trim())}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const blob = await response.blob();
-        setCropTarget({ file: new File([blob], 'remote-image', { type: blob.type || 'image/png' }), index });
+        if (!stillPresent()) return;
+        setCropTarget({ file: new File([blob], 'remote-image', { type: blob.type || 'image/png' }), id: itemId });
       } catch (error) {
         app.showNotice('error', '图片无法编辑', `远程图片加载失败：${error.message}`);
       }
@@ -39,7 +67,7 @@ export default function PrintView({ app, developerMode }) {
     input.accept = 'image/*';
     input.onchange = () => {
       const file = input.files?.[0];
-      if (file) setCropTarget({ file, index });
+      if (file && stillPresent()) setCropTarget({ file, id: itemId });
     };
     input.click();
   }
@@ -86,7 +114,7 @@ export default function PrintView({ app, developerMode }) {
             <p className="help">当前仅保存一组共享设备。文本打印、已保存设备和 Telegram 监听都使用这一组 SN / SID / account_type。</p>
           </section>
 
-          <ContentEditor items={app.contentItems} setItems={app.setContentItems} onUnsupported={app.notifyUnsupported} onEditImage={openImageEditor} />
+          <ContentEditor items={app.contentItems} setItems={app.setContentItems} onUnsupported={app.notifyUnsupported} onEditImage={(item) => openImageEditor(item)} />
 
           <div className="print-actions">
             <button className="button secondary" type="button" onClick={app.clearContent}><Eraser size={16} />清空内容</button>
@@ -107,7 +135,7 @@ export default function PrintView({ app, developerMode }) {
         <div className="stack">
           <ReceiptPreview
             items={app.contentItems}
-            payload={developerPreview.fallback ? null : developerPreview.payload}
+            payload={developerPreview.payload}
             sourceLabel={developerPreview.label}
           />
           <section className="panel">
@@ -180,11 +208,14 @@ export default function PrintView({ app, developerMode }) {
       </Modal>
 
       <CropModal
-        file={cropTarget?.file || null}
-        item={cropTarget ? app.contentItems[cropTarget.index] : null}
+        file={cropItem ? cropTarget?.file || null : null}
+        item={cropItem}
         onClose={() => setCropTarget(null)}
         onApply={(patch) => {
-          app.setContentItems((current) => current.map((item, index) => (index === cropTarget.index ? { ...item, ...patch } : item)));
+          const itemId = cropTarget?.id;
+          if (itemId) {
+            app.setContentItems((current) => current.map((item) => (item.id === itemId ? { ...item, ...patch } : item)));
+          }
           setCropTarget(null);
         }}
       />

@@ -81,3 +81,16 @@ export function payloadRoot(payload) {
   const root = payload?.ad_content?.user_define_template?.root;
   return Array.isArray(root) ? root : [];
 }
+
+export function developerPreviewIssue(payload) {
+  const root = payloadRoot(payload);
+  for (const node of root) {
+    if (node?.text && !Array.isArray(node.text.column)) return 'text.column 必须是数组。';
+    if (!node?.content) continue;
+    if (node.content.column_align != null && !Array.isArray(node.content.column_align)) return 'content.column_align 必须是数组。';
+    if (node.content.lines?.linelist != null && !Array.isArray(node.content.lines.linelist)) return 'content.lines.linelist 必须是数组。';
+    const linelist = Array.isArray(node.content.lines?.linelist) ? node.content.lines.linelist : [];
+    if (linelist.some((line) => line?.column != null && !Array.isArray(line.column))) return '表格行的 column 必须是数组。';
+  }
+  return '';
+}
