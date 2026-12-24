@@ -1,10 +1,22 @@
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
 const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || '127.0.0.1';
 const root = __dirname;
+const distIndex = path.join(root, 'dist', 'index.html');
+
+if (!fs.existsSync(distIndex)) {
+  if (!fs.existsSync(path.join(root, 'node_modules'))) {
+    const install = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install'], { cwd: root, stdio: 'inherit' });
+    if (install.status !== 0) process.exit(install.status || 1);
+  }
+  const build = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
+  if (build.status !== 0) process.exit(build.status || 1);
+}
+
 const server = spawn(process.execPath, [path.join(root, 'server.js')], {
   cwd: root,
   env: { ...process.env, HOST, PORT: String(PORT) },

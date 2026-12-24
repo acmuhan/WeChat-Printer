@@ -23,7 +23,7 @@
 - 已绑定微信收款设备的微信小票机
 - 如需要处理 Telegram sticker 则需安装 `ffmpeg`（WebM 抽帧还需 `ffprobe`）
 
-无 `package.json`，仅用 Node.js 内置模块，无需 `npm install`。
+前端使用 React + Vite，需要先安装依赖并构建。本地服务仍只用 Node.js 内置模块。
 
 ## 快速开始
 
@@ -32,6 +32,13 @@
 ```bash
 git clone https://github.com/lemonno2333/WeChat-Printer.git
 cd WeChat-Printer
+```
+
+先安装依赖并构建前端：
+
+```bash
+npm install
+npm run build
 ```
 
 **macOS**：双击 `start-local.command`，或：
@@ -45,7 +52,7 @@ node start-local.js
 node start-local.js
 ```
 
-启动后访问 <http://127.0.0.1:4173>。只启动服务（不开浏览器）用 `node server.js`；`Ctrl+C` 停止。
+`start-local.js` 在缺少 `dist/` 时会自动执行 `npm install` 和 `npm run build`。启动后访问 <http://127.0.0.1:4173>。只启动服务（不开浏览器）用 `node server.js`；开发前端可用 `npm run dev`（需同时运行 `node server.js`）。`Ctrl+C` 停止。
 
 若 macOS 阻止脚本运行：`chmod +x start-local.command`。
 
@@ -145,9 +152,8 @@ cp config.example.json config.json
 ## 开发与测试
 
 ```bash
-for test in *.test.js; do node "$test" || exit 1; done
-node --check server.js
-node --check start-local.js
+npm test
+npm run build
 ```
 
 ## HTTP 接口
@@ -181,8 +187,7 @@ node --check start-local.js
 ```text
 .
 ├── index.html
-├── styles.css
-├── app.js
+├── src/
 ├── server.js
 ├── printable-text.js
 ├── telegram-layout.js
@@ -191,6 +196,8 @@ node --check start-local.js
 ├── start-local.command
 └── start-local.bat
 ```
+
+页面路由：`/` 文本打印，`/developer` 开发者模式，`/listen` 消息监听，`/settings` 设置。
 
 ## 延伸阅读
 
