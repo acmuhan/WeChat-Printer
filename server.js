@@ -528,7 +528,15 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
 };
+const DIST_ROOT = path.join(ROOT, 'dist');
+const STATIC_ROOT = fs.existsSync(path.join(DIST_ROOT, 'index.html')) ? DIST_ROOT : ROOT;
 
 function readRequestBody(req, maxBytes = 12 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -2235,6 +2243,16 @@ const server = http.createServer((req, res) => {
     proxyImage(res, requestUrl);
     return;
   }
+  if (requestUrl.pathname === '/api' || requestUrl.pathname.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+  if (STATIC_ROOT !== DIST_ROOT) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Frontend build missing. Run npm install && npm run build.');
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD, POST' });
     res.end('Method not allowed');
@@ -2246,13 +2264,24 @@ const server = http.createServer((req, res) => {
     res.end('Not found');
     return;
   }
-  const filePath = path.resolve(ROOT, `.${requestedPath}`);
-  if (!filePath.startsWith(ROOT)) {
+  const filePath = path.resolve(STATIC_ROOT, `.${requestedPath}`);
+  if (!filePath.startsWith(STATIC_ROOT)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
   }
-  sendFile(res, filePath);
+  fs.stat(filePath, (error, stats) => {
+    if (!error && stats.isFile()) {
+      sendFile(res, filePath);
+      return;
+    }
+    if (STATIC_ROOT === DIST_ROOT && !path.extname(requestedPath)) {
+      sendFile(res, path.join(DIST_ROOT, 'index.html'));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(STATIC_ROOT === DIST_ROOT ? 'Not found' : 'Frontend build missing. Run npm install && npm run build.');
+  });
 });
 
 scheduleImageHostCleanup();
