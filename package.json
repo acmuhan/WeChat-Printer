@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node start-local.js",
-    "test": "node printable-text.test.js && node print-response.test.js && node telegram-admin.test.js && node telegram-layout.test.js && node worker/auth.test.mjs && node --check server.js && node --check start-local.js && node --check worker/index.mjs && node --check worker/auth.mjs",
+    "test": "node printable-text.test.js && node print-response.test.js && node telegram-admin.test.js && node telegram-layout.test.js && node worker/auth.test.mjs && node worker/batch.test.mjs && node --check server.js && node --check start-local.js && node --check worker/index.mjs && node --check worker/auth.mjs && node --check worker/batch.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "engines": {

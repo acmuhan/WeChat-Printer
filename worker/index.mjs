@@ -1,4 +1,6 @@
+import { DurableObject } from 'cloudflare:workers';
 import printerText from '../printable-text.js';
+import telegramLayout from '../telegram-layout.js';
 import {
   clearSessionCookie,
   readCookie,
@@ -9,6 +11,12 @@ import {
   verifySession,
   SESSION_TTL_MS,
 } from './auth.mjs';
+import {
+  MERGE_WINDOW_MS,
+  photoTaskNodes,
+  reserveUserTask,
+  textTaskNodes,
+} from './batch.mjs';
 
 const printableText = printerText.printableText;
 const STATE_KEY = 'listener';
@@ -297,6 +305,7 @@ function webhookSecret(env, state) {
 
 async function startTelegram(request, env) {
   if (!env.TELEGRAM_STATE) return json({ error: '托管 Telegram 需要绑定 KV 命名空间 TELEGRAM_STATE' }, 400);
+  if (!env.TELEGRAM_LISTENER) return json({ error: '托管 Telegram 需要绑定 Durable Object TELEGRAM_LISTENER' }, 400);
   const body = await request.json().catch(() => ({}));
   const accountType = Number(body.account_type);
   if (!body.token || !body.sid || !body.device_sn || !Number.isFinite(accountType)) {
@@ -334,7 +343,8 @@ async function startTelegram(request, env) {
     drop_pending_updates: true,
   });
   state.running = true;
-  addLog(state, 'system', '托管监听已启动', '使用 Telegram webhook。sticker 和 WebM 会跳过。');
+  addLog(state, 'system', '托管监听已启动', '使用 Telegram webhook。500 ms 内的消息会合并打印。sticker 和 WebM 会跳过。');
+  await listenerStub(env).reset();
   await writeState(env, state);
   return json({ running: true, hosted: true });
 }
@@ -347,20 +357,13 @@ async function stopTelegram(env) {
   state.running = false;
   state.token = '';
   addLog(state, 'system', '监听已停止');
+  if (env.TELEGRAM_LISTENER) await listenerStub(env).reset();
   if (env.TELEGRAM_STATE) await writeState(env, state);
   return json({ running: false });
 }
 
 function senderName(from) {
   return [from?.first_name, from?.last_name].filter(Boolean).join(' ') || from?.username || '用户';
-}
-
-function userAllowed(state, userId) {
-  if (!state.maxPerMinute) return true;
-  const now = Date.now();
-  const recent = (state.userTasks[userId] || []).filter((stamp) => now - stamp < 60_000);
-  state.userTasks[userId] = recent;
-  return recent.length < state.maxPerMinute;
 }
 
 async function printNodes(state, nodes) {
@@ -383,6 +386,11 @@ async function reply(state, chatId, message) {
   await telegramApi(state, 'sendMessage', { chat_id: chatId, text: message });
 }
 
+function listenerStub(env) {
+  if (!env.TELEGRAM_LISTENER) throw new Error('托管 Telegram 需要绑定 Durable Object TELEGRAM_LISTENER');
+  return env.TELEGRAM_LISTENER.getByName('listener');
+}
+
 async function handleWebhook(request, env) {
   const state = await readState(env);
   const expected = webhookSecret(env, state);
@@ -390,111 +398,181 @@ async function handleWebhook(request, env) {
   if (!expected || !(await timingSafeEqual(expected, provided))) return text('unauthorized', 401);
   if (!state.running || !state.token) return json({ ok: true });
   const update = await request.json().catch(() => ({}));
-  const message = update.message;
-  if (!message) return json({ ok: true });
-  const sender = senderName(message.from);
-  const userId = String(message.from?.id || message.chat?.id || 'unknown');
-  const chatId = message.chat?.id;
-  try {
-    if (message.chat?.type !== 'private') {
-      addLog(state, 'ignored', `${sender} 的非私聊消息已忽略`);
-      await writeState(env, state);
-      return json({ ok: true });
-    }
-    const blocked = state.blacklist?.[userId];
-    if (blocked && (blocked.blockedUntil === null || blocked.blockedUntil > Date.now())) {
-      addLog(state, 'blocked', `${sender} 的消息已拦截`, blocked.reason || '');
-      await reply(state, chatId, state.replyRateLimited);
-      await writeState(env, state);
-      return json({ ok: true });
-    }
-    const textValue = typeof message.text === 'string' ? message.text : '';
-    if (textValue.startsWith('/start') || textValue.startsWith('/whoami')) {
-      await reply(state, chatId, textValue.startsWith('/whoami') ? `你的 Telegram ID 是 ${userId}` : '已连接小票机。请直接发送要打印的文字。');
-      addLog(state, 'filtered', `${sender} 的指令已回复`);
-      await writeState(env, state);
-      return json({ ok: true });
-    }
-    if (textValue.startsWith('/') || String(message.caption || '').startsWith('/')) {
-      addLog(state, 'ignored', `${sender} 的指令已忽略`);
-      await writeState(env, state);
-      return json({ ok: true });
-    }
-    if (message.sticker) {
-      addLog(state, 'filtered', `${sender} 的 sticker 已跳过`, 'Workers 无 ffmpeg');
-      await reply(state, chatId, state.replyUnsupported);
-      await writeState(env, state);
-      return json({ ok: true });
-    }
-    if (message.photo) {
-      if (!state.photoEnabled) {
-        addLog(state, 'filtered', `${sender} 的图片已跳过`);
-        await reply(state, chatId, state.replyUnsupported);
+  await listenerStub(env).handleUpdate(update);
+  return json({ ok: true });
+}
+
+export class TelegramListener extends DurableObject {
+  async handleUpdate(update) {
+    return this.ctx.blockConcurrencyWhile(() => this.processUpdate(update));
+  }
+
+  async queueCount() {
+    const queue = (await this.ctx.storage.get('queue')) || [];
+    return queue.length;
+  }
+
+  async reset() {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.delete('queue');
+    await this.ctx.storage.delete('userTasks');
+  }
+
+  async alarm() {
+    return this.ctx.blockConcurrencyWhile(() => this.flushQueue());
+  }
+
+  async processUpdate(update) {
+    const env = this.env;
+    const state = await readState(env);
+    if (!state.running || !state.token) return;
+    const message = update?.message;
+    if (!message) return;
+    const sender = senderName(message.from);
+    const userId = String(message.from?.id || message.chat?.id || 'unknown');
+    const chatId = message.chat?.id;
+    try {
+      if (message.chat?.type !== 'private') {
+        addLog(state, 'ignored', `${sender} 的非私聊消息已忽略`);
         await writeState(env, state);
-        return json({ ok: true });
+        return;
       }
-      if (!userAllowed(state, userId)) {
-        addLog(state, 'limited', `${sender}：图片`);
+      const blocked = state.blacklist?.[userId];
+      if (blocked && (blocked.blockedUntil === null || blocked.blockedUntil > Date.now())) {
+        addLog(state, 'blocked', `${sender} 的消息已拦截`, blocked.reason || '');
         await reply(state, chatId, state.replyRateLimited);
         await writeState(env, state);
-        return json({ ok: true });
+        return;
       }
-      const photo = message.photo[message.photo.length - 1];
-      const file = await telegramApi(state, 'getFile', { file_id: photo.file_id });
-      const fileResponse = await fetch(`${state.apiBase}/file/bot${state.token}/${file.file_path}`);
-      if (!fileResponse.ok) throw new Error('无法下载 Telegram 图片');
-      const bytes = new Uint8Array(await fileResponse.arrayBuffer());
-      let binary = '';
-      bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-      const uploaded = await uploadHostedImage(`data:image/jpeg;base64,${btoa(binary)}`, state.imageHost);
-      await reply(state, chatId, state.replyPrinting);
-      await printNodes(state, [
-        { text: { column: [{ value: `${sender}：`, style: { bold: 1 } }] } },
-        { icon: { value: uploaded.directUrl, style: { justification: 1 }, type: 3 } },
-      ]);
-      state.userTasks[userId] = [...(state.userTasks[userId] || []), Date.now()];
-      state.lastMessage = `${sender}：图片`;
-      addLog(state, 'printed', state.lastMessage, '托管模式上传原图');
-      await reply(state, chatId, state.replyPrinted);
+      const textValue = typeof message.text === 'string' ? message.text : '';
+      if (textValue.startsWith('/start') || textValue.startsWith('/whoami')) {
+        await reply(state, chatId, textValue.startsWith('/whoami') ? `你的 Telegram ID 是 ${userId}` : '已连接小票机。请直接发送要打印的文字。');
+        addLog(state, 'filtered', `${sender} 的指令已回复`);
+        await writeState(env, state);
+        return;
+      }
+      if (textValue.startsWith('/') || String(message.caption || '').startsWith('/')) {
+        addLog(state, 'ignored', `${sender} 的指令已忽略`);
+        await writeState(env, state);
+        return;
+      }
+      if (message.sticker) {
+        addLog(state, 'filtered', `${sender} 的 sticker 已跳过`, 'Workers 无 ffmpeg');
+        await reply(state, chatId, state.replyUnsupported);
+        await writeState(env, state);
+        return;
+      }
+      if (message.photo) {
+        await this.enqueuePhoto(state, message, sender, userId, chatId);
+        return;
+      }
+      const task = textTaskNodes(sender, textValue);
+      if (!task.printable || message.document || message.video || message.voice || message.animation || message.audio) {
+        addLog(state, 'filtered', `${sender} 的非文字消息已跳过`);
+        await reply(state, chatId, state.replyUnsupported);
+        await writeState(env, state);
+        return;
+      }
+      if (state.maxCharsPerTask && task.printable.length > state.maxCharsPerTask) {
+        addLog(state, 'limited', `${sender}：${task.printable}`, '超过字数限制');
+        await reply(state, chatId, state.replyRateLimited);
+        await writeState(env, state);
+        return;
+      }
+      await this.enqueueTask(state, {
+        userId,
+        chatId,
+        kind: 'text',
+        printText: `${sender}：${task.printable}`,
+        nodes: task.nodes,
+        continuationNodes: task.continuationNodes,
+      });
+    } catch (error) {
+      state.error = error.message;
+      addLog(state, 'failed', `${sender} 的消息未打印`, error.message);
+      try { await reply(state, chatId, state.replyPrintFailed); } catch { /* ignore reply failure */ }
       await writeState(env, state);
-      return json({ ok: true });
     }
-    const printable = printableText(textValue).trim();
-    if (!printable || message.document || message.video || message.voice || message.animation || message.audio) {
-      addLog(state, 'filtered', `${sender} 的非文字消息已跳过`);
+  }
+
+  async enqueuePhoto(state, message, sender, userId, chatId) {
+    const env = this.env;
+    if (!state.photoEnabled) {
+      addLog(state, 'filtered', `${sender} 的图片已跳过`);
       await reply(state, chatId, state.replyUnsupported);
       await writeState(env, state);
-      return json({ ok: true });
+      return;
     }
-    if (state.maxCharsPerTask && printable.length > state.maxCharsPerTask) {
-      addLog(state, 'limited', `${sender}：${printable}`, '超过字数限制');
+    const caption = typeof message.caption === 'string' ? message.caption : '';
+    const printableCaption = printerText.printableText(caption).trim();
+    if (state.maxCharsPerTask && printableCaption.length > state.maxCharsPerTask) {
+      addLog(state, 'limited', `${sender}：图片`, '超过字数限制');
       await reply(state, chatId, state.replyRateLimited);
       await writeState(env, state);
-      return json({ ok: true });
+      return;
     }
-    if (!userAllowed(state, userId)) {
-      addLog(state, 'limited', `${sender}：${printable}`);
-      await reply(state, chatId, state.replyRateLimited);
-      await writeState(env, state);
-      return json({ ok: true });
+    const photo = message.photo[message.photo.length - 1];
+    const file = await telegramApi(state, 'getFile', { file_id: photo.file_id });
+    const fileResponse = await fetch(`${state.apiBase}/file/bot${state.token}/${file.file_path}`);
+    if (!fileResponse.ok) throw new Error('无法下载 Telegram 图片');
+    const bytes = new Uint8Array(await fileResponse.arrayBuffer());
+    let binary = '';
+    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+    const uploaded = await uploadHostedImage(`data:image/jpeg;base64,${btoa(binary)}`, state.imageHost);
+    const task = photoTaskNodes(sender, uploaded.directUrl, caption);
+    await this.enqueueTask(state, {
+      userId,
+      chatId,
+      kind: 'image',
+      printText: `${sender}：图片${printableCaption ? ` ${printableCaption}` : ''}`,
+      nodes: task.nodes,
+      continuationNodes: task.continuationNodes,
+    });
+  }
+
+  async enqueueTask(state, item) {
+    const queue = (await this.ctx.storage.get('queue')) || [];
+    const userTasks = (await this.ctx.storage.get('userTasks')) || {};
+    const alreadyQueued = queue.some((entry) => entry.userId === item.userId);
+    const reserved = reserveUserTask(userTasks, item.userId, state.maxPerMinute, alreadyQueued);
+    await this.ctx.storage.put('userTasks', reserved.userTasks);
+    if (!reserved.allowed) {
+      addLog(state, 'limited', item.printText);
+      await reply(state, item.chatId, state.replyRateLimited);
+      await writeState(this.env, state);
+      return;
     }
-    await reply(state, chatId, state.replyPrinting);
-    await printNodes(state, [
-      { text: { column: [{ value: `${sender}：`, style: { bold: 1 } }] } },
-      { text: { column: [{ value: printable }] } },
-    ]);
-    state.userTasks[userId] = [...(state.userTasks[userId] || []), Date.now()];
-    state.lastMessage = `${sender}：${printable}`;
-    addLog(state, 'printed', state.lastMessage);
-    await reply(state, chatId, state.replyPrinted);
-    await writeState(env, state);
-    return json({ ok: true });
-  } catch (error) {
-    state.error = error.message;
-    addLog(state, 'failed', `${sender} 的消息未打印`, error.message);
-    try { await reply(state, chatId, state.replyPrintFailed); } catch { /* ignore reply failure */ }
-    await writeState(env, state);
-    return json({ ok: true });
+    queue.push(item);
+    await this.ctx.storage.put('queue', queue);
+    addLog(state, 'queued', item.printText, '等待 500 ms 合并窗口');
+    await writeState(this.env, state);
+    await this.ctx.storage.setAlarm(Date.now() + MERGE_WINDOW_MS);
+  }
+
+  async flushQueue() {
+    const queue = (await this.ctx.storage.get('queue')) || [];
+    if (!queue.length) return;
+    await this.ctx.storage.put('queue', []);
+    const state = await readState(this.env);
+    if (!state.running || !state.token) return;
+    const nodes = telegramLayout.telegramPrintNodes(queue, [{ text: { column: [{ value: '-----------' }] } }]);
+    try {
+      for (const item of queue) await reply(state, item.chatId, state.replyPrinting);
+      await printNodes(state, nodes);
+      state.lastMessage = queue[queue.length - 1].printText;
+      state.error = '';
+      for (const item of queue) {
+        addLog(state, 'printed', item.printText, `批量任务 ${queue.length} 条消息`);
+        await reply(state, item.chatId, state.replyPrinted);
+      }
+    } catch (error) {
+      state.error = error.message;
+      for (const item of queue) {
+        addLog(state, 'failed', item.printText, error.message);
+        try { await reply(state, item.chatId, state.replyPrintFailed); } catch { /* ignore reply failure */ }
+      }
+    }
+    await writeState(this.env, state);
   }
 }
 
@@ -559,7 +637,11 @@ async function handleApi(request, env, url) {
     try { return await startTelegram(request, env); } catch (error) { return json({ error: error.message }, 400); }
   }
   if (request.method === 'POST' && url.pathname === '/api/telegram/stop') return stopTelegram(env);
-  if (request.method === 'GET' && url.pathname === '/api/telegram/status') return json(publicStatus(await readState(env)));
+  if (request.method === 'GET' && url.pathname === '/api/telegram/status') {
+    const status = publicStatus(await readState(env));
+    if (env.TELEGRAM_LISTENER) status.queueCount = await listenerStub(env).queueCount();
+    return json(status);
+  }
   if (request.method === 'GET' && url.pathname === '/api/telegram/blacklist') return json({ blacklist: Object.values((await readState(env)).blacklist || {}) });
   if (request.method === 'POST' && url.pathname === '/api/telegram/logs/clear') {
     const state = await readState(env);

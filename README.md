@@ -186,6 +186,7 @@ npx wrangler deploy
 - Workers 不能长轮询 Telegram，因此托管模式在开始监听时调用 `setWebhook`，并用 `X-Telegram-Bot-Api-Secret-Token` 校验。
 - Workers 没有 ffmpeg。sticker 和 WebM 会跳过并回复不支持。
 - 托管模式打印 Telegram 图片时上传原图，不做本地 Floyd-Steinberg 处理。网页里的本地图片处理不受影响。
+- 托管模式用 SQLite Durable Object `TELEGRAM_LISTENER` 串行处理 webhook，并在 500 ms 窗口内合并同一批消息。Workers Free 可用。
 - 托管模式不支持 Telegram HTTP 代理，也不使用 `config.json`。配置保存在浏览器；Telegram 运行状态保存在 KV。
 - 托管模式的管理员指令目前只处理 `/start` 和 `/whoami`。完整管理员指令仍只在本地服务中可用。
 
