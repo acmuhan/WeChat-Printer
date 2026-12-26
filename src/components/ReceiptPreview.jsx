@@ -57,13 +57,13 @@ function BinaryImage({ item }) {
         context.fillStyle = '#5b6b7c';
         context.font = '14px sans-serif';
         context.textAlign = 'center';
-        context.fillText('图片暂时无法加载', failed.width / 2, failed.height / 2);
+        context.fillText('图片无法加载', failed.width / 2, failed.height / 2);
       }
     }
     draw();
     return () => { cancelled = true; };
   }, [item.processedDataUrl, item.url]);
-  return <canvas ref={canvasRef} role="img" aria-label="小票图片二值化预览" />;
+  return <canvas ref={canvasRef} role="img" aria-label="小票图片预览" />;
 }
 
 function QrPreview({ value }) {
@@ -76,8 +76,8 @@ function QrPreview({ value }) {
       .catch(() => { if (!cancelled) setSrc(''); });
     return () => { cancelled = true; };
   }, [value]);
-  if (!value) return <span className="receipt-qr-empty">请输入二维码内容</span>;
-  if (!src) return <span className="receipt-qr-empty">二维码预览不可用</span>;
+  if (!value) return <span className="receipt-qr-empty">未填写</span>;
+  if (!src) return <span className="receipt-qr-empty">无法预览</span>;
   return <img src={src} alt="二维码预览" width="132" height="132" />;
 }
 
@@ -162,7 +162,7 @@ function PreviewFromItems({ items }) {
 
 function PreviewFromPayload({ payload }) {
   const root = payloadRoot(payload);
-  if (!root.length) return <p className="receipt-empty">当前 JSON 没有可预览的票面节点。</p>;
+  if (!root.length) return <p className="receipt-empty">没有可预览的内容</p>;
   return root.map((node, index) => {
     if (node?.icon?.type === 3) {
       return (
@@ -221,25 +221,17 @@ function PreviewFromPayload({ payload }) {
   });
 }
 
-export default function ReceiptPreview({ items, payload, sourceLabel }) {
+export default function ReceiptPreview({ items, payload, hideTitle = false }) {
   return (
-    <section className="panel preview-panel">
-      <div className="panel-heading">
-        <div>
-          <p className="kicker">实时预览</p>
-          <h2>小票预览</h2>
-        </div>
-        <span className="preview-meta">58 mm · 二值化 · 280×280</span>
-      </div>
-      <p className="preview-source">{sourceLabel}</p>
+    <section>
+      {hideTitle ? null : <h2 className="mb-3 text-sm font-medium">预览</h2>}
       <div className="preview-stage">
         <div className="receipt-paper">
           <div className="receipt-content">
-            {payload ? <PreviewFromPayload payload={payload} /> : <PreviewFromItems items={items} />}
+            {payload ? <PreviewFromPayload payload={payload} /> : items?.length ? <PreviewFromItems items={items} /> : <p className="receipt-empty">还没有内容</p>}
           </div>
         </div>
       </div>
-      <p className="help">图片会按 Floyd-Steinberg 转为纯黑/纯白。二维码尺寸由设备固定。普通文字每行最多 32 个半角位。</p>
     </section>
   );
 }

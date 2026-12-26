@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const { printableText, unsupportedCharacters } = require('./printable-text');
 const { telegramPrintNodes, telegramContentNodes, telegramQrAllowed } = require('./telegram-layout');
 const { isSidExpired } = require('./print-response');
+const { imageProxyHeaders, resolveImageType } = require('./image-proxy');
 const {
   MAX_PREVIEW_LENGTH,
   MAX_MESSAGES,
@@ -2181,7 +2182,7 @@ function clearTelegramLogs(res) {
   res.end(JSON.stringify({ cleared: true }));
 }
 
-function proxyImage(res, requestUrl) {
+function proxyImage(res, requestUrl, hops = 0) {
   let target;
   try { target = new URL(requestUrl.searchParams.get('url')); } catch {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -2193,11 +2194,16 @@ function proxyImage(res, requestUrl) {
     res.end('Only HTTP(S) image URLs are supported');
     return;
   }
+  if (hops >= 5) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Too many image redirects');
+    return;
+  }
   const transport = target.protocol === 'https:' ? https : http;
   transport.get(target, (imageRes) => {
     if (imageRes.statusCode && imageRes.statusCode >= 300 && imageRes.statusCode < 400 && imageRes.headers.location) {
       imageRes.resume();
-      proxyImage(res, new URL(`/api/image?url=${encodeURIComponent(new URL(imageRes.headers.location, target).toString())}`, 'http://localhost'));
+      proxyImage(res, new URL(`/api/image?url=${encodeURIComponent(new URL(imageRes.headers.location, target).toString())}`, 'http://localhost'), hops + 1);
       return;
     }
     if (imageRes.statusCode !== 200) {
@@ -2206,12 +2212,34 @@ function proxyImage(res, requestUrl) {
       res.end('Image request failed');
       return;
     }
-    res.writeHead(200, {
-      'Content-Type': imageRes.headers['content-type'] || 'image/png',
-      'Cache-Control': 'no-store',
+    const chunks = [];
+    let size = 0;
+    imageRes.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 8 * 1024 * 1024) {
+        imageRes.destroy();
+        if (!res.headersSent) {
+          res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Image is too large');
+        }
+        return;
+      }
+      chunks.push(chunk);
     });
-    imageRes.pipe(res);
+    imageRes.on('end', () => {
+      if (res.headersSent) return;
+      const body = Buffer.concat(chunks);
+      const contentType = resolveImageType(imageRes.headers['content-type'], body);
+      if (!contentType) {
+        res.writeHead(415, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.end('Only PNG, JPEG, GIF, WebP, or BMP images are allowed');
+        return;
+      }
+      res.writeHead(200, imageProxyHeaders(contentType));
+      res.end(body);
+    });
   }).on('error', () => {
+    if (res.headersSent) return;
     res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Image request failed');
   });

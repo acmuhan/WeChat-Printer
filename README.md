@@ -149,6 +149,58 @@ cp config.example.json config.json
 | `WECHAT_PRINTER_FFPROBE` | `ffprobe` | FFprobe 路径。 |
 | `TELEGRAM_ADMIN_USER_IDS` | 空 | Telegram 数字管理员 ID，多个 ID 用逗号分隔；可替代配置文件中的 `adminUserIds`。 |
 
+## Cloudflare 托管
+
+当前推荐用 Cloudflare Workers 静态资源托管，而不是新建 Pages 项目。本地 `node start-local.js` 仍然可用，不需要密码。
+
+托管站点必须设置 `SITE_PASSWORD`。未登录用户只能看到登录页，不能打印，也不能读取配置。设备 SN、SID、Telegram Bot Token 和图床密钥不会出现在未登录响应里。
+
+```bash
+npm install
+npx wrangler login
+npx wrangler kv namespace create TELEGRAM_STATE
+```
+
+把返回的 namespace id 写入 `wrangler.jsonc` 里 `TELEGRAM_STATE` 的 `id`。文件里现在是占位 id `00000000000000000000000000000000`，部署前必须换成真实 id：
+
+```jsonc
+"kv_namespaces": [
+  { "binding": "TELEGRAM_STATE", "id": "<namespace-id>" }
+]
+```
+
+然后设置密钥并部署：
+
+```bash
+npx wrangler secret put SITE_PASSWORD
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+npm run build
+npx wrangler deploy
+```
+
+`SESSION_SECRET` 和 `TELEGRAM_WEBHOOK_SECRET` 可选。未设置 `SESSION_SECRET` 时，会话密钥由 `HMAC(SITE_PASSWORD, "session")` 派生，不会直接拿站点密码签名。webhook 密钥会在开始监听时生成并保存在 KV。
+
+还需要绑定 Durable Object `LOGIN_THROTTLE`。同一 IP 在 15 分钟内连续输错 5 次会锁定 15 分钟。成功登录只在该 IP 已有失败记录时才写入。
+
+托管限制：
+
+- Workers 不能长轮询 Telegram，因此托管模式在开始监听时调用 `setWebhook`，并用 `X-Telegram-Bot-Api-Secret-Token` 校验。
+- Workers 没有 ffmpeg。sticker 和 WebM 会跳过并回复不支持。
+- 托管模式打印 Telegram 图片时上传原图，不做本地 Floyd-Steinberg 处理。网页里的本地图片处理不受影响。
+- 托管模式用 SQLite Durable Object `TELEGRAM_LISTENER` 串行处理 webhook，并在 500 ms 窗口内合并同一批消息。Workers Free 可用。每条消息的日志、队列和限流计数写在 Durable Object 里，KV 只保存启动配置、黑名单和图床设置。
+- `/api/image` 只转发 PNG、JPEG、GIF、WebP 和 BMP，并拒绝 SVG。响应带 `X-Content-Type-Options: nosniff` 和 CSP `default-src 'none'; sandbox`。私网、回环和链路本地地址会被拒绝。
+- 托管模式不支持 Telegram HTTP 代理，也不使用 `config.json`。配置保存在浏览器；Telegram 启动配置保存在 KV。
+- 托管模式的管理员指令目前只处理 `/start` 和 `/whoami`。完整管理员指令仍只在本地服务中可用。
+
+本地预览 Worker：
+
+```bash
+cp .dev.vars.example .dev.vars
+npm run build
+npx wrangler dev
+```
+
 ## 开发与测试
 
 ```bash
@@ -170,7 +222,7 @@ npm run build
 | `GET` | `/api/telegram/status` | 监听状态与日志 |
 | `GET` | `/api/telegram/blacklist` | 查看封控用户 |
 | `DELETE` | `/api/telegram/blacklist/:userId` | 解除封控 |
-| `GET` | `/api/image?url=...` | 图片预览代理 |
+| `GET` | `/api/image?url=...` | 图片预览代理，仅允许 PNG、JPEG、GIF、WebP、BMP |
 
 本地 HTTP 接口仍仅供本机网页使用；Telegram 管理员指令通过数字 `user_id` 白名单认证，不要把 Bot Token、设备 SID 或图床凭据放进管理员回复。
 
