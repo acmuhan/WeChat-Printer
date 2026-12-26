@@ -477,7 +477,7 @@ export function usePrinterApp() {
       setPrintStatus('已发送');
     } catch (error) {
       if (sidExpired) {
-        showNotice('error', 'SID 已失效', '请到设置中更新 SID。');
+        showNotice('error', 'SID 已失效', developerMode ? '请更新 JSON 中的 sid。' : '请到设置中更新 SID。');
         setPrintStatus('SID 已失效');
         return;
       }

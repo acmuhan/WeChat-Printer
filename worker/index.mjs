@@ -51,7 +51,7 @@ function loginPage(message = '', status = message ? 401 : 200) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>登录 · 小票机打印台</title>
+  <title>小票机</title>
   <style>
     :root { color-scheme: light dark; font-family: "Noto Sans SC", "PingFang SC", sans-serif; --bg: #f7f8fb; --card: #ffffff; --text: #1f2937; --muted: #6b7280; --border: #e5e7eb; --primary: #2563eb; }
     body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--text); }
@@ -784,7 +784,12 @@ async function handleApi(request, env, url) {
     return json({ cleared: true });
   }
   if (request.method === 'DELETE' && url.pathname.startsWith('/api/telegram/blacklist/')) {
-    const userId = decodeURIComponent(url.pathname.slice('/api/telegram/blacklist/'.length));
+    let userId;
+    try {
+      userId = decodeURIComponent(url.pathname.slice('/api/telegram/blacklist/'.length));
+    } catch {
+      return json({ error: 'invalid userId' }, 400);
+    }
     const state = await readState(env);
     delete state.blacklist[userId];
     if (env.TELEGRAM_STATE) await writeState(env, state);
@@ -799,7 +804,7 @@ export default {
       const url = new URL(request.url);
       if (!env.SITE_PASSWORD) return missingPasswordPage();
 
-      if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
+      if (url.pathname.startsWith('/api/')) return await handleApi(request, env, url);
 
       if (!(await isAuthenticated(request, env))) {
         if (request.method === 'GET' || request.method === 'HEAD') return loginPage();
@@ -810,7 +815,7 @@ export default {
     } catch {
       const url = new URL(request.url);
       if (url.pathname === '/api/image') return text('Image request failed', 502);
-      if (url.pathname.startsWith('/api/')) return json({ error: 'unauthorized' }, 401);
+      if (url.pathname.startsWith('/api/')) return json({ error: 'Request failed' }, 500);
       return loginPage();
     }
   },

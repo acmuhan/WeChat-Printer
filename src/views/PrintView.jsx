@@ -7,7 +7,6 @@ import ReceiptPreview from '../components/ReceiptPreview.jsx';
 import { developerPreviewIssue, validateDeveloperJson } from '../lib/payload.js';
 import { Button } from '../components/ui/button.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog.jsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select.jsx';
 import { Textarea } from '../components/ui/textarea.jsx';
 
 function deviceReady(device) {
@@ -87,22 +86,7 @@ export default function PrintView({ app, developerMode }) {
       <header className="mb-6 flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">{developerMode ? '开发者' : '打印'}</h1>
         {developerMode ? null : ready ? (
-          app.savedDevices.length > 1 ? (
-            <Select onValueChange={(value) => { if (value) app.loadSavedDevice(value); }}>
-              <SelectTrigger className="h-9 w-auto min-w-36" aria-label="选择设备">
-                <SelectValue placeholder={app.device.sn} />
-              </SelectTrigger>
-              <SelectContent>
-                {app.savedDevices.map((saved) => (
-                  <SelectItem key={`${saved.sn}-${saved.sid}`} value={JSON.stringify([saved.sn, saved.sid, saved.account_type])}>
-                    {saved.sn}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Link to="/settings" className="rounded-md border px-3 py-1.5 text-sm">{app.device.sn}</Link>
-          )
+          <Link to="/settings" className="rounded-md border px-3 py-1.5 text-sm">{app.device.sn}</Link>
         ) : (
           <Link to="/settings" className="rounded-md border border-dashed px-3 py-1.5 text-sm text-muted-foreground">未配置设备</Link>
         )}

@@ -1,4 +1,11 @@
 import { useState } from 'react';
+import { Button } from './ui/button.jsx';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu.jsx';
+import { Input } from './ui/input.jsx';
+import { Label } from './ui/label.jsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select.jsx';
+import { Textarea } from './ui/textarea.jsx';
+import { cn } from '../lib/utils.js';
 import {
   AlignCenter,
   AlignLeft,
@@ -25,12 +32,6 @@ import {
   createTextItem,
 } from '../lib/items.js';
 import { textColumnValues } from '../lib/textLayout.js';
-import { Button } from './ui/button.jsx';
-import { Input } from './ui/input.jsx';
-import { Label } from './ui/label.jsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select.jsx';
-import { Textarea } from './ui/textarea.jsx';
-import { cn } from '../lib/utils.js';
 
 const ADDERS = [
   { id: 'text', label: '文字', icon: Type, create: createTextItem },
@@ -97,7 +98,6 @@ function ItemChrome({ item, index, total, onMove, onRemove, onDragStart, onDrop,
 }
 
 export default function ContentEditor({ items, setItems, onUnsupported, onEditImage }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [dragIndex, setDragIndex] = useState(null);
 
   function updateItem(index, patch) {
@@ -129,33 +129,24 @@ export default function ContentEditor({ items, setItems, onUnsupported, onEditIm
     <section>
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="text-sm font-medium">内容</h2>
-        <div className="relative">
-          <Button variant="outline" size="sm" type="button" onClick={() => setMenuOpen((open) => !open)} aria-expanded={menuOpen} aria-haspopup="menu">
-            <Plus />添加
-          </Button>
-          {menuOpen ? (
-            <div className="absolute right-0 z-20 mt-1 w-36 rounded-md border bg-popover p-1 shadow-md" role="menu">
-              {ADDERS.map((adder) => {
-                const Icon = adder.icon;
-                return (
-                  <button
-                    key={adder.id}
-                    type="button"
-                    role="menuitem"
-                    className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm hover:bg-accent"
-                    onClick={() => {
-                      setItems((current) => [...current, adder.create()]);
-                      setMenuOpen(false);
-                    }}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {adder.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" type="button">
+              <Plus />添加
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-36">
+            {ADDERS.map((adder) => {
+              const Icon = adder.icon;
+              return (
+                <DropdownMenuItem key={adder.id} onSelect={() => setItems((current) => [...current, adder.create()])}>
+                  <Icon className="h-4 w-4" />
+                  {adder.label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {items.length === 0 ? <p className="py-8 text-sm text-muted-foreground">还没有内容</p> : null}
       {items.map((item, index) => (
