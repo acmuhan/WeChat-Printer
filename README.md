@@ -149,6 +149,54 @@ cp config.example.json config.json
 | `WECHAT_PRINTER_FFPROBE` | `ffprobe` | FFprobe 路径。 |
 | `TELEGRAM_ADMIN_USER_IDS` | 空 | Telegram 数字管理员 ID，多个 ID 用逗号分隔；可替代配置文件中的 `adminUserIds`。 |
 
+## Cloudflare 托管
+
+当前推荐用 Cloudflare Workers 静态资源托管，而不是新建 Pages 项目。本地 `node start-local.js` 仍然可用，不需要密码。
+
+托管站点必须设置 `SITE_PASSWORD`。未登录用户只能看到登录页，不能打印，也不能读取配置。设备 SN、SID、Telegram Bot Token 和图床密钥不会出现在未登录响应里。
+
+```bash
+npm install
+npx wrangler login
+npx wrangler kv namespace create TELEGRAM_STATE
+```
+
+把返回的 namespace id 写入 `wrangler.jsonc`：
+
+```jsonc
+"kv_namespaces": [
+  { "binding": "TELEGRAM_STATE", "id": "<namespace-id>" }
+]
+```
+
+然后设置密钥并部署：
+
+```bash
+npx wrangler secret put SITE_PASSWORD
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+npm run build
+npx wrangler deploy
+```
+
+`SESSION_SECRET` 和 `TELEGRAM_WEBHOOK_SECRET` 可选。未设置时，会话签名使用 `SITE_PASSWORD`，webhook 密钥会在开始监听时生成并保存在 KV。
+
+托管限制：
+
+- Workers 不能长轮询 Telegram，因此托管模式在开始监听时调用 `setWebhook`，并用 `X-Telegram-Bot-Api-Secret-Token` 校验。
+- Workers 没有 ffmpeg。sticker 和 WebM 会跳过并回复不支持。
+- 托管模式打印 Telegram 图片时上传原图，不做本地 Floyd-Steinberg 处理。网页里的本地图片处理不受影响。
+- 托管模式不支持 Telegram HTTP 代理，也不使用 `config.json`。配置保存在浏览器；Telegram 运行状态保存在 KV。
+- 托管模式的管理员指令目前只处理 `/start` 和 `/whoami`。完整管理员指令仍只在本地服务中可用。
+
+本地预览 Worker：
+
+```bash
+cp .dev.vars.example .dev.vars
+npm run build
+npx wrangler dev
+```
+
 ## 开发与测试
 
 ```bash

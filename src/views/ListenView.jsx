@@ -51,6 +51,7 @@ export default function ListenView({ app }) {
               {app.telegramRuntime.pending ? '处理中…' : app.telegramRuntime.running ? '停止监听' : '开始监听'}
             </button>
           </form>
+          {app.hosted ? <p className="help">托管模式使用 Telegram webhook，不能长轮询。Cloudflare Workers 没有 ffmpeg，sticker 和 WebM 会跳过；图片会按原图上传后打印。</p> : null}
           <p className="help">最近事件：{app.telegramRuntime.last}</p>
           {app.telegramRuntime.running ? <p className="help">监听进行中。修改限流或回复文案后，需要重新开始监听才会生效。</p> : null}
         </section>

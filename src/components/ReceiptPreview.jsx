@@ -234,8 +234,9 @@ export default function ReceiptPreview({ items, payload, sourceLabel }) {
       <p className="preview-source">{sourceLabel}</p>
       <div className="preview-stage">
         <div className="receipt-paper">
+          <p className="receipt-brand">58 MM RECEIPT</p>
           <div className="receipt-content">
-            {payload ? <PreviewFromPayload payload={payload} /> : <PreviewFromItems items={items} />}
+            {payload ? <PreviewFromPayload payload={payload} /> : items?.length ? <PreviewFromItems items={items} /> : <p className="receipt-empty">还没有可预览的票面内容。</p>}
           </div>
         </div>
       </div>

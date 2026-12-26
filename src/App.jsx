@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Braces, FileText, Printer, Radio, Settings } from 'lucide-react';
+import { Braces, FileText, Moon, Printer, Radio, Settings, Sun } from 'lucide-react';
 import NoticeBanner from './components/NoticeBanner.jsx';
 import { usePrinterApp } from './hooks/usePrinterApp.js';
 import ListenView from './views/ListenView.jsx';
@@ -16,6 +16,14 @@ export default function App() {
   const location = useLocation();
   const developerMode = location.pathname === '/developer';
   const previousPath = useRef(null);
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'light');
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('wechat-printer.theme', next); } catch { /* ignore */ }
+    setTheme(next);
+  }
 
   useEffect(() => {
     if (developerMode) app.enterDeveloperMode();
@@ -36,7 +44,11 @@ export default function App() {
     app.showNotice('info', next[0], next[1]);
   }, [location.pathname, app.storageMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const serverLabel = app.serverOnline === null ? '正在检测本地服务' : app.serverOnline ? '本地服务已连接' : '本地服务未连接';
+  const serverLabel = app.serverOnline === null
+    ? (app.hosted ? '正在检测托管服务' : '正在检测本地服务')
+    : app.serverOnline
+      ? (app.hosted ? '托管服务已连接' : '本地服务已连接')
+      : (app.hosted ? '托管服务未连接' : '本地服务未连接');
   const telegramLabel = app.telegramRuntime.status === 'active' ? 'Telegram 监听中' : app.telegramRuntime.status === 'retrying' ? 'Telegram 重试中' : app.telegramRuntime.status === 'error' ? 'Telegram 监听异常' : '';
 
   return (
@@ -60,10 +72,15 @@ export default function App() {
           <span className={`connection-dot${app.serverOnline ? ' online' : app.serverOnline === false ? ' offline' : ''}`} aria-hidden="true" />
           <span>{serverLabel}</span>
           {telegramLabel ? <><span className="meta-divider" aria-hidden="true" /><span>{telegramLabel}</span></> : null}
+          <button className="icon-button theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
         </div>
       </header>
 
       <main id="main" className="workspace">
+        {app.serverOnline === null ? <p className="loading-state">正在读取打印服务状态…</p> : null}
+        {app.serverOnline === false ? <p className="error-state">{app.hosted ? '托管服务暂时不可用。请刷新页面或重新登录。' : '本地服务未连接。请先运行 node start-local.js。'}</p> : null}
         <NoticeBanner notice={app.noticeState} />
         <Routes>
           <Route path="/" element={<PrintView app={app} developerMode={false} />} />
@@ -73,7 +90,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <footer className="footer">本地服务 · 打印接口由本机转发 · 58 mm 热敏小票</footer>
+      <footer className="footer">{app.hosted ? '托管服务 · 打印接口由 Cloudflare Worker 转发 · 58 mm 热敏小票' : '本地服务 · 打印接口由本机转发 · 58 mm 热敏小票'}</footer>
     </div>
   );
 }

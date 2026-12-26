@@ -50,7 +50,7 @@ export default function SettingsView({ app }) {
         <div>
           <p className="kicker">设置</p>
           <h1>选择图片去向，并决定配置存在哪里。</h1>
-          <p className="lede">本地图片和 Telegram 图片都会使用这里选择的图床上传。</p>
+          <p className="lede">{app.hosted ? '本地图片和 Telegram 图片都会由托管 Worker 上传到这里选择的图床。' : '本地图片和 Telegram 图片都会使用这里选择的图床上传。'}</p>
         </div>
         <div className="status-chip">{form.provider === 'cfbed' ? 'CloudFlare ImgBed' : '路过图床'}</div>
       </header>
@@ -66,12 +66,12 @@ export default function SettingsView({ app }) {
           >
             <label className="field">
               <span>配置存储位置</span>
-              <select value={app.pendingStorageMode} onChange={(event) => app.setPendingStorageMode(event.target.value === 'local' ? 'local' : 'browser')}>
+              <select value={app.hosted ? 'browser' : app.pendingStorageMode} disabled={app.hosted} onChange={(event) => app.setPendingStorageMode(event.target.value === 'local' ? 'local' : 'browser')}>
                 <option value="browser">浏览器存储</option>
                 <option value="local">本地配置文件</option>
               </select>
             </label>
-            <p className="help">{pendingCopy}</p>
+            <p className="help">{app.hosted ? '托管模式把配置保存在当前浏览器。服务器不会把设备 SN、SID、Bot Token 或图床密钥回传给未登录用户。' : pendingCopy}</p>
             <label className="field">
               <span>图床服务</span>
               <select value={form.provider} onChange={(event) => updateForm({ provider: event.target.value === 'cfbed' ? 'cfbed' : 'imgchr' })}>
@@ -112,7 +112,7 @@ export default function SettingsView({ app }) {
           <div className="panel-heading"><div><p className="kicker">说明</p><h2>连接与安全</h2></div></div>
           <ul className="info-list">
             <li><strong>按需授权</strong><span>仅上传需要 upload；开启自动删除还需要 delete 权限。</span></li>
-            <li><strong>按选择保存</strong><span>配置可保存在当前浏览器，也可以写入程序目录的 config.json。上传请求始终由本机服务发出。</span></li>
+            <li><strong>按选择保存</strong><span>{app.hosted ? '托管模式把配置保存在当前浏览器。上传请求由 Cloudflare Worker 发出，未登录用户不能读取这些设置。' : '配置可保存在当前浏览器，也可以写入程序目录的 config.json。上传请求始终由本机服务发出。'}</span></li>
             <li><strong>直链输出</strong><span>上传请求使用 returnFormat=full，优先读取响应中的 publicUrl。</span></li>
           </ul>
           <a className="text-link" href="https://cfbed.sanyue.de/api/upload.html" target="_blank" rel="noreferrer">查看 CloudFlare ImgBed 上传 API</a>

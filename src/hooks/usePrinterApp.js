@@ -47,6 +47,7 @@ export function usePrinterApp() {
   const [noticeState, setNoticeState] = useState(notice('info', '打印前检查', '请确认设备 SN、SID、account_type 已填写，并确保当前网络可以访问微信支付打印接口。'));
   const [printStatus, setPrintStatus] = useState('准备打印');
   const [serverOnline, setServerOnline] = useState(null);
+  const [hosted, setHosted] = useState(false);
   const [telegramRuntime, setTelegramRuntime] = useState({
     running: false,
     status: 'idle',
@@ -232,10 +233,15 @@ export function usePrinterApp() {
     async function bootWrapped() {
       try {
         const response = await fetch('/api/config', { cache: 'no-store' });
+        if (response.status === 401) {
+          window.location.reload();
+          return;
+        }
         if (!response.ok) throw new Error('无法读取本地配置文件');
         const config = await response.json();
         if (cancelled) return;
         setServerOnline(true);
+        setHosted(config.hosted === true);
         configLoaded = config.storageMode === 'local';
         if (config.storageMode === 'local') {
           const applied = applyServerConfig(config);
@@ -673,6 +679,7 @@ export function usePrinterApp() {
     showNotice,
     printStatus,
     serverOnline,
+    hosted,
     telegramRuntime,
     blacklist,
     developerJson,
