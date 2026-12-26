@@ -28,8 +28,19 @@ export default __umdDefault;
   };
 }
 
+function dropWoffFallback() {
+  return {
+    name: 'drop-woff-fallback',
+    generateBundle(_, bundle) {
+      for (const file of Object.keys(bundle)) {
+        if (file.endsWith('.woff')) delete bundle[file];
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [umdDefaultExport(), react()],
+  plugins: [umdDefaultExport(), dropWoffFallback(), react()],
   server: {
     host: '127.0.0.1',
     port: 5173,

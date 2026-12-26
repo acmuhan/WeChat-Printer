@@ -14,11 +14,19 @@
       {
         "name": "TELEGRAM_LISTENER",
         "class_name": "TelegramListener"
+      },
+      {
+        "name": "LOGIN_THROTTLE",
+        "class_name": "LoginThrottle"
       }
     ]
   },
   "exports": {
     "TelegramListener": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "LoginThrottle": {
       "type": "durable-object",
       "storage": "sqlite"
     }

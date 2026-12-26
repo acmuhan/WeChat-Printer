@@ -1,5 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import printerText from '../printable-text.js';
+import printerResponse from '../print-response.js';
+import imageProxy from '../image-proxy.js';
 import telegramLayout from '../telegram-layout.js';
 import {
   clearSessionCookie,
@@ -17,10 +19,18 @@ import {
   reserveUserTask,
   textTaskNodes,
 } from './batch.mjs';
+import { bytesToBase64 } from './bytes.mjs';
+import {
+  clientIp,
+  loginAllowed,
+  recordLoginFailure,
+} from './login-limit.mjs';
 
 const printableText = printerText.printableText;
+const printApiResult = printerResponse.printApiResult;
 const STATE_KEY = 'listener';
 const MAX_LOGS = 200;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const TARGET_HOST = 'https://payapp.wechatpay.cn';
 
 function json(data, status = 200, headers = {}) {
@@ -34,7 +44,7 @@ function text(body, status = 200, headers = {}) {
   return new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...headers } });
 }
 
-function loginPage(message = '') {
+function loginPage(message = '', status = message ? 401 : 200) {
   const error = message ? `<p class="error">${message}</p>` : '';
   return new Response(`<!doctype html>
 <html lang="zh-CN">
@@ -70,7 +80,7 @@ function loginPage(message = '') {
     <button type="submit">进入打印台</button>
   </form>
 </body>
-</html>`, { status: message ? 401 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+</html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 function missingPasswordPage() {
@@ -81,9 +91,13 @@ function missingPasswordPage() {
 }
 
 async function isAuthenticated(request, env) {
-  const secret = sessionSecret(env);
-  if (!secret) return false;
-  return verifySession(secret, readCookie(request));
+  try {
+    const secret = await sessionSecret(env);
+    if (!secret) return false;
+    return verifySession(secret, readCookie(request));
+  } catch {
+    return false;
+  }
 }
 
 function sanitizePrintPayload(bodyText) {
@@ -106,6 +120,11 @@ function sanitizePrintPayload(bodyText) {
   }
 }
 
+async function readPrintResponse(response) {
+  const bodyText = await response.text();
+  return { bodyText, result: printApiResult(response.status, bodyText), contentType: response.headers.get('content-type') || 'application/json; charset=utf-8' };
+}
+
 async function proxyPrint(request, url) {
   const sid = url.searchParams.get('sid');
   if (!sid) return json({ error: 'sid is required' }, 400);
@@ -115,24 +134,44 @@ async function proxyPrint(request, url) {
     headers: { 'Content-Type': 'application/json' },
     body,
   });
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: { 'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8' },
+  const printed = await readPrintResponse(upstream);
+  const status = printed.result.ok ? upstream.status : (upstream.ok ? 502 : upstream.status);
+  return new Response(printed.bodyText, {
+    status,
+    headers: { 'Content-Type': printed.contentType, 'Cache-Control': 'no-store' },
   });
+}
+
+async function fetchPublicImage(startUrl) {
+  let current = startUrl;
+  for (let hop = 0; hop < 5; hop += 1) {
+    if (imageProxy.isBlockedImageUrl(current)) return { error: 'Image host is not allowed', status: 400 };
+    const upstream = await fetch(current, { redirect: 'manual' });
+    if (upstream.status >= 300 && upstream.status < 400) {
+      const location = upstream.headers.get('location');
+      if (!location) return { error: 'Image request failed', status: 502 };
+      current = new URL(location, current);
+      continue;
+    }
+    return { upstream, finalUrl: current };
+  }
+  return { error: 'Too many image redirects', status: 400 };
 }
 
 async function proxyImage(url) {
   let target;
   try { target = new URL(url.searchParams.get('url')); } catch { return text('A valid image URL is required', 400); }
   if (!['http:', 'https:'].includes(target.protocol)) return text('Only HTTP(S) image URLs are supported', 400);
-  const upstream = await fetch(target, { redirect: 'follow' });
+  if (imageProxy.isBlockedImageUrl(target)) return text('Image host is not allowed', 400);
+  const fetched = await fetchPublicImage(target);
+  if (fetched.error) return text(fetched.error, fetched.status);
+  const upstream = fetched.upstream;
   if (!upstream.ok) return text('Image request failed', upstream.status || 502);
-  return new Response(upstream.body, {
-    headers: {
-      'Content-Type': upstream.headers.get('content-type') || 'image/png',
-      'Cache-Control': 'no-store',
-    },
-  });
+  const bytes = new Uint8Array(await upstream.arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return text('Image is too large', 413);
+  const contentType = imageProxy.resolveImageType(upstream.headers.get('content-type'), bytes);
+  if (!contentType) return text('Only PNG, JPEG, GIF, WebP, or BMP images are allowed', 415);
+  return new Response(bytes, { headers: imageProxy.imageProxyHeaders(contentType) });
 }
 
 function parseDataUrl(dataUrl, maxBytes) {
@@ -230,11 +269,7 @@ function emptyState() {
     replyRateLimited: '操作太频繁，请稍后再试。',
     imageHost: { provider: 'imgchr' },
     adminUserIds: [],
-    logs: [],
     blacklist: {},
-    userTasks: {},
-    lastMessage: '',
-    error: '',
     webhookSecret: '',
   };
 }
@@ -248,26 +283,27 @@ async function readState(env) {
 
 async function writeState(env, state) {
   if (!env.TELEGRAM_STATE) throw new Error('托管 Telegram 需要绑定 KV 命名空间 TELEGRAM_STATE');
-  const next = { ...state, logs: (state.logs || []).slice(-MAX_LOGS) };
+  const next = { ...emptyState(), ...state };
+  delete next.logs;
+  delete next.lastMessage;
+  delete next.error;
+  delete next.userTasks;
   await env.TELEGRAM_STATE.put(STATE_KEY, JSON.stringify(next));
   return next;
 }
 
-function addLog(state, type, message, detail = '') {
-  state.logs = [...(state.logs || []), { time: new Date().toLocaleString('zh-CN'), type, message, detail }].slice(-MAX_LOGS);
-}
-
-function publicStatus(state) {
+function publicStatus(state, runtime = {}) {
+  const logs = runtime.logs || [];
   return {
     hosted: true,
     running: Boolean(state.running),
-    lastMessage: state.lastMessage || '',
-    error: state.error || '',
+    lastMessage: runtime.lastMessage || '',
+    error: runtime.error || '',
     retryCount: 0,
-    logs: state.logs || [],
+    logs,
     userCount: 0,
-    messageCount: (state.logs || []).length,
-    queueCount: 0,
+    messageCount: logs.length,
+    queueCount: runtime.queueCount || 0,
     maxPerMinute: state.maxPerMinute,
     maxCharsPerTask: state.maxCharsPerTask,
     blacklist: Object.values(state.blacklist || {}),
@@ -303,6 +339,16 @@ function webhookSecret(env, state) {
   return String(env.TELEGRAM_WEBHOOK_SECRET || state.webhookSecret || '').trim();
 }
 
+function listenerStub(env) {
+  if (!env.TELEGRAM_LISTENER) throw new Error('托管 Telegram 需要绑定 Durable Object TELEGRAM_LISTENER');
+  return env.TELEGRAM_LISTENER.getByName('listener');
+}
+
+function loginStub(env) {
+  if (!env.LOGIN_THROTTLE) return null;
+  return env.LOGIN_THROTTLE.getByName('login');
+}
+
 async function startTelegram(request, env) {
   if (!env.TELEGRAM_STATE) return json({ error: '托管 Telegram 需要绑定 KV 命名空间 TELEGRAM_STATE' }, 400);
   if (!env.TELEGRAM_LISTENER) return json({ error: '托管 Telegram 需要绑定 Durable Object TELEGRAM_LISTENER' }, 400);
@@ -330,9 +376,6 @@ async function startTelegram(request, env) {
   state.replyRateLimited = String(body.reply_rate_limited || state.replyRateLimited);
   state.imageHost = body.image_host || state.imageHost;
   state.adminUserIds = Array.isArray(body.admin_user_ids) ? body.admin_user_ids.map(String) : [];
-  state.logs = [];
-  state.error = '';
-  state.lastMessage = '';
   state.webhookSecret = webhookSecret(env, state) || crypto.randomUUID().replace(/-/g, '');
   await telegramApi(state, 'getMe', {});
   const origin = new URL(request.url).origin;
@@ -343,8 +386,8 @@ async function startTelegram(request, env) {
     drop_pending_updates: true,
   });
   state.running = true;
-  addLog(state, 'system', '托管监听已启动', '使用 Telegram webhook。500 ms 内的消息会合并打印。sticker 和 WebM 会跳过。');
   await listenerStub(env).reset();
+  await listenerStub(env).noteStart();
   await writeState(env, state);
   return json({ running: true, hosted: true });
 }
@@ -352,12 +395,16 @@ async function startTelegram(request, env) {
 async function stopTelegram(env) {
   const state = await readState(env);
   if (state.token) {
-    try { await telegramApi(state, 'deleteWebhook', { drop_pending_updates: false }); } catch (error) { state.error = error.message; }
+    try { await telegramApi(state, 'deleteWebhook', { drop_pending_updates: false }); } catch (error) {
+      if (env.TELEGRAM_LISTENER) await listenerStub(env).setError(error.message);
+    }
   }
   state.running = false;
   state.token = '';
-  addLog(state, 'system', '监听已停止');
-  if (env.TELEGRAM_LISTENER) await listenerStub(env).reset();
+  if (env.TELEGRAM_LISTENER) {
+    await listenerStub(env).noteStop();
+    await listenerStub(env).resetQueue();
+  }
   if (env.TELEGRAM_STATE) await writeState(env, state);
   return json({ running: false });
 }
@@ -378,17 +425,13 @@ async function printNodes(state, nodes) {
     headers: { 'Content-Type': 'application/json' },
     body: sanitizePrintPayload(JSON.stringify(payload)),
   });
-  if (!response.ok) throw new Error(`打印接口 HTTP ${response.status}`);
+  const printed = await readPrintResponse(response);
+  if (!printed.result.ok) throw new Error(printed.result.error);
 }
 
 async function reply(state, chatId, message) {
   if (!chatId || !message) return;
   await telegramApi(state, 'sendMessage', { chat_id: chatId, text: message });
-}
-
-function listenerStub(env) {
-  if (!env.TELEGRAM_LISTENER) throw new Error('托管 Telegram 需要绑定 Durable Object TELEGRAM_LISTENER');
-  return env.TELEGRAM_LISTENER.getByName('listener');
 }
 
 async function handleWebhook(request, env) {
@@ -402,20 +445,88 @@ async function handleWebhook(request, env) {
   return json({ ok: true });
 }
 
+export class LoginThrottle extends DurableObject {
+  async check(ip) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const record = await this.ctx.storage.get(`ip:${ip}`);
+      return loginAllowed(record);
+    });
+  }
+
+  async fail(ip) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const next = recordLoginFailure(await this.ctx.storage.get(`ip:${ip}`));
+      await this.ctx.storage.put(`ip:${ip}`, next);
+      return loginAllowed(next);
+    });
+  }
+
+  async succeed(ip) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const record = await this.ctx.storage.get(`ip:${ip}`);
+      if (record) await this.ctx.storage.delete(`ip:${ip}`);
+    });
+  }
+}
+
 export class TelegramListener extends DurableObject {
   async handleUpdate(update) {
     return this.ctx.blockConcurrencyWhile(() => this.processUpdate(update));
   }
 
-  async queueCount() {
-    const queue = (await this.ctx.storage.get('queue')) || [];
-    return queue.length;
+  async runtime() {
+    return {
+      logs: (await this.ctx.storage.get('logs')) || [],
+      lastMessage: (await this.ctx.storage.get('lastMessage')) || '',
+      error: (await this.ctx.storage.get('error')) || '',
+      queueCount: ((await this.ctx.storage.get('queue')) || []).length,
+    };
   }
 
-  async reset() {
+  async queueCount() {
+    return ((await this.ctx.storage.get('queue')) || []).length;
+  }
+
+  async addLog(type, message, detail = '') {
+    const logs = [...((await this.ctx.storage.get('logs')) || []), {
+      time: new Date().toLocaleString('zh-CN'),
+      type,
+      message,
+      detail,
+    }].slice(-MAX_LOGS);
+    await this.ctx.storage.put('logs', logs);
+  }
+
+  async setError(message) {
+    await this.ctx.storage.put('error', String(message || ''));
+  }
+
+  async noteStart() {
+    await this.ctx.storage.put('logs', []);
+    await this.ctx.storage.put('lastMessage', '');
+    await this.ctx.storage.put('error', '');
+    await this.addLog('system', '托管监听已启动', '使用 Telegram webhook。500 ms 内的消息会合并打印。sticker 和 WebM 会跳过。');
+  }
+
+  async noteStop() {
+    await this.addLog('system', '监听已停止');
+  }
+
+  async clearLogs() {
+    await this.ctx.storage.put('logs', []);
+  }
+
+  async resetQueue() {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.delete('queue');
     await this.ctx.storage.delete('userTasks');
+  }
+
+  async reset() {
+    await this.resetQueue();
+    await this.ctx.storage.delete('logs');
+    await this.ctx.storage.delete('lastMessage');
+    await this.ctx.storage.delete('error');
   }
 
   async alarm() {
@@ -433,33 +544,28 @@ export class TelegramListener extends DurableObject {
     const chatId = message.chat?.id;
     try {
       if (message.chat?.type !== 'private') {
-        addLog(state, 'ignored', `${sender} 的非私聊消息已忽略`);
-        await writeState(env, state);
+        await this.addLog('ignored', `${sender} 的非私聊消息已忽略`);
         return;
       }
       const blocked = state.blacklist?.[userId];
       if (blocked && (blocked.blockedUntil === null || blocked.blockedUntil > Date.now())) {
-        addLog(state, 'blocked', `${sender} 的消息已拦截`, blocked.reason || '');
+        await this.addLog('blocked', `${sender} 的消息已拦截`, blocked.reason || '');
         await reply(state, chatId, state.replyRateLimited);
-        await writeState(env, state);
         return;
       }
       const textValue = typeof message.text === 'string' ? message.text : '';
       if (textValue.startsWith('/start') || textValue.startsWith('/whoami')) {
         await reply(state, chatId, textValue.startsWith('/whoami') ? `你的 Telegram ID 是 ${userId}` : '已连接小票机。请直接发送要打印的文字。');
-        addLog(state, 'filtered', `${sender} 的指令已回复`);
-        await writeState(env, state);
+        await this.addLog('filtered', `${sender} 的指令已回复`);
         return;
       }
       if (textValue.startsWith('/') || String(message.caption || '').startsWith('/')) {
-        addLog(state, 'ignored', `${sender} 的指令已忽略`);
-        await writeState(env, state);
+        await this.addLog('ignored', `${sender} 的指令已忽略`);
         return;
       }
       if (message.sticker) {
-        addLog(state, 'filtered', `${sender} 的 sticker 已跳过`, 'Workers 无 ffmpeg');
+        await this.addLog('filtered', `${sender} 的 sticker 已跳过`, 'Workers 无 ffmpeg');
         await reply(state, chatId, state.replyUnsupported);
-        await writeState(env, state);
         return;
       }
       if (message.photo) {
@@ -468,15 +574,13 @@ export class TelegramListener extends DurableObject {
       }
       const task = textTaskNodes(sender, textValue);
       if (!task.printable || message.document || message.video || message.voice || message.animation || message.audio) {
-        addLog(state, 'filtered', `${sender} 的非文字消息已跳过`);
+        await this.addLog('filtered', `${sender} 的非文字消息已跳过`);
         await reply(state, chatId, state.replyUnsupported);
-        await writeState(env, state);
         return;
       }
       if (state.maxCharsPerTask && task.printable.length > state.maxCharsPerTask) {
-        addLog(state, 'limited', `${sender}：${task.printable}`, '超过字数限制');
+        await this.addLog('limited', `${sender}：${task.printable}`, '超过字数限制');
         await reply(state, chatId, state.replyRateLimited);
-        await writeState(env, state);
         return;
       }
       await this.enqueueTask(state, {
@@ -488,27 +592,23 @@ export class TelegramListener extends DurableObject {
         continuationNodes: task.continuationNodes,
       });
     } catch (error) {
-      state.error = error.message;
-      addLog(state, 'failed', `${sender} 的消息未打印`, error.message);
+      await this.setError(error.message);
+      await this.addLog('failed', `${sender} 的消息未打印`, error.message);
       try { await reply(state, chatId, state.replyPrintFailed); } catch { /* ignore reply failure */ }
-      await writeState(env, state);
     }
   }
 
   async enqueuePhoto(state, message, sender, userId, chatId) {
-    const env = this.env;
     if (!state.photoEnabled) {
-      addLog(state, 'filtered', `${sender} 的图片已跳过`);
+      await this.addLog('filtered', `${sender} 的图片已跳过`);
       await reply(state, chatId, state.replyUnsupported);
-      await writeState(env, state);
       return;
     }
     const caption = typeof message.caption === 'string' ? message.caption : '';
     const printableCaption = printerText.printableText(caption).trim();
     if (state.maxCharsPerTask && printableCaption.length > state.maxCharsPerTask) {
-      addLog(state, 'limited', `${sender}：图片`, '超过字数限制');
+      await this.addLog('limited', `${sender}：图片`, '超过字数限制');
       await reply(state, chatId, state.replyRateLimited);
-      await writeState(env, state);
       return;
     }
     const photo = message.photo[message.photo.length - 1];
@@ -516,9 +616,7 @@ export class TelegramListener extends DurableObject {
     const fileResponse = await fetch(`${state.apiBase}/file/bot${state.token}/${file.file_path}`);
     if (!fileResponse.ok) throw new Error('无法下载 Telegram 图片');
     const bytes = new Uint8Array(await fileResponse.arrayBuffer());
-    let binary = '';
-    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-    const uploaded = await uploadHostedImage(`data:image/jpeg;base64,${btoa(binary)}`, state.imageHost);
+    const uploaded = await uploadHostedImage(`data:image/jpeg;base64,${bytesToBase64(bytes)}`, state.imageHost);
     const task = photoTaskNodes(sender, uploaded.directUrl, caption);
     await this.enqueueTask(state, {
       userId,
@@ -537,15 +635,13 @@ export class TelegramListener extends DurableObject {
     const reserved = reserveUserTask(userTasks, item.userId, state.maxPerMinute, alreadyQueued);
     await this.ctx.storage.put('userTasks', reserved.userTasks);
     if (!reserved.allowed) {
-      addLog(state, 'limited', item.printText);
+      await this.addLog('limited', item.printText);
       await reply(state, item.chatId, state.replyRateLimited);
-      await writeState(this.env, state);
       return;
     }
     queue.push(item);
     await this.ctx.storage.put('queue', queue);
-    addLog(state, 'queued', item.printText, '等待 500 ms 合并窗口');
-    await writeState(this.env, state);
+    await this.addLog('queued', item.printText, '等待 500 ms 合并窗口');
     await this.ctx.storage.setAlarm(Date.now() + MERGE_WINDOW_MS);
   }
 
@@ -559,34 +655,64 @@ export class TelegramListener extends DurableObject {
     try {
       for (const item of queue) await reply(state, item.chatId, state.replyPrinting);
       await printNodes(state, nodes);
-      state.lastMessage = queue[queue.length - 1].printText;
-      state.error = '';
+      await this.ctx.storage.put('lastMessage', queue[queue.length - 1].printText);
+      await this.ctx.storage.put('error', '');
       for (const item of queue) {
-        addLog(state, 'printed', item.printText, `批量任务 ${queue.length} 条消息`);
+        await this.addLog('printed', item.printText, `批量任务 ${queue.length} 条消息`);
         await reply(state, item.chatId, state.replyPrinted);
       }
     } catch (error) {
-      state.error = error.message;
+      await this.setError(error.message);
       for (const item of queue) {
-        addLog(state, 'failed', item.printText, error.message);
+        await this.addLog('failed', item.printText, error.message);
         try { await reply(state, item.chatId, state.replyPrintFailed); } catch { /* ignore reply failure */ }
       }
     }
-    await writeState(this.env, state);
   }
+}
+
+async function guardLogin(request, env) {
+  const stub = loginStub(env);
+  if (!stub) return { allowed: true, retryAfterSeconds: 0 };
+  return stub.check(clientIp(request));
+}
+
+async function failLogin(request, env) {
+  const stub = loginStub(env);
+  if (!stub) return { allowed: true, retryAfterSeconds: 0 };
+  return stub.fail(clientIp(request));
+}
+
+async function succeedLogin(request, env) {
+  const stub = loginStub(env);
+  if (stub) await stub.succeed(clientIp(request));
 }
 
 async function handleApi(request, env, url) {
   if (request.method === 'POST' && url.pathname === '/api/login') {
+    const gate = await guardLogin(request, env);
+    if (!gate.allowed) {
+      const retry = { 'Retry-After': String(gate.retryAfterSeconds) };
+      const contentType = request.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) return json({ error: '尝试次数过多，请稍后再试' }, 429, retry);
+      return loginPage('尝试次数过多，请稍后再试', 429);
+    }
     const contentType = request.headers.get('content-type') || '';
     let password = '';
     if (contentType.includes('application/json')) password = String((await request.json().catch(() => ({}))).password || '');
     else password = String((await request.formData()).get('password') || '');
     if (!(await timingSafeEqual(password, env.SITE_PASSWORD || ''))) {
+      const failed = await failLogin(request, env);
+      if (!failed.allowed) {
+        const retry = { 'Retry-After': String(failed.retryAfterSeconds) };
+        if (contentType.includes('application/json')) return json({ error: '尝试次数过多，请稍后再试' }, 429, retry);
+        return loginPage('尝试次数过多，请稍后再试', 429);
+      }
       if (contentType.includes('application/json')) return json({ error: '密码不正确' }, 401);
       return loginPage('密码不正确');
     }
-    const token = await signSession(sessionSecret(env), Date.now() + SESSION_TTL_MS);
+    await succeedLogin(request, env);
+    const token = await signSession(await sessionSecret(env), Date.now() + SESSION_TTL_MS);
     return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': sessionCookie(token, request) } });
   }
   if (request.method === 'POST' && url.pathname === '/api/logout') {
@@ -638,15 +764,12 @@ async function handleApi(request, env, url) {
   }
   if (request.method === 'POST' && url.pathname === '/api/telegram/stop') return stopTelegram(env);
   if (request.method === 'GET' && url.pathname === '/api/telegram/status') {
-    const status = publicStatus(await readState(env));
-    if (env.TELEGRAM_LISTENER) status.queueCount = await listenerStub(env).queueCount();
-    return json(status);
+    const runtime = env.TELEGRAM_LISTENER ? await listenerStub(env).runtime() : {};
+    return json(publicStatus(await readState(env), runtime));
   }
   if (request.method === 'GET' && url.pathname === '/api/telegram/blacklist') return json({ blacklist: Object.values((await readState(env)).blacklist || {}) });
   if (request.method === 'POST' && url.pathname === '/api/telegram/logs/clear') {
-    const state = await readState(env);
-    state.logs = [];
-    if (env.TELEGRAM_STATE) await writeState(env, state);
+    if (env.TELEGRAM_LISTENER) await listenerStub(env).clearLogs();
     return json({ cleared: true });
   }
   if (request.method === 'DELETE' && url.pathname.startsWith('/api/telegram/blacklist/')) {
@@ -661,16 +784,22 @@ async function handleApi(request, env, url) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (!env.SITE_PASSWORD) return missingPasswordPage();
+    try {
+      const url = new URL(request.url);
+      if (!env.SITE_PASSWORD) return missingPasswordPage();
 
-    if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
+      if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
 
-    if (!(await isAuthenticated(request, env))) {
-      if (request.method === 'GET' || request.method === 'HEAD') return loginPage();
-      return text('unauthorized', 401);
+      if (!(await isAuthenticated(request, env))) {
+        if (request.method === 'GET' || request.method === 'HEAD') return loginPage();
+        return text('unauthorized', 401);
+      }
+
+      return env.ASSETS.fetch(request);
+    } catch {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith('/api/')) return json({ error: 'unauthorized' }, 401);
+      return loginPage();
     }
-
-    return env.ASSETS.fetch(request);
   },
 };
