@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { containsUnsupportedText, isSidExpired } from '../lib/compat.js';
 import {
   API_URL,
@@ -107,6 +108,8 @@ export function usePrinterApp() {
 
   const showNotice = useCallback((type, title, message) => {
     setNoticeState(notice(type, title, message));
+    if (type === 'success') toast.success(title, { description: message });
+    if (type === 'error') toast.error(title, { description: message });
   }, []);
 
   const persistDeviceDraft = useCallback((nextDevice) => {

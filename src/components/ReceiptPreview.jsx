@@ -223,15 +223,15 @@ function PreviewFromPayload({ payload }) {
 
 export default function ReceiptPreview({ items, payload, sourceLabel }) {
   return (
-    <section className="panel preview-panel">
-      <div className="panel-heading">
+    <section className="rounded-xl border bg-card p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="kicker">实时预览</p>
-          <h2>小票预览</h2>
+          <p className="text-sm text-muted-foreground">实时预览</p>
+          <h2 className="text-base font-semibold">小票预览</h2>
         </div>
-        <span className="preview-meta">58 mm · 二值化 · 280×280</span>
+        <span className="text-xs text-muted-foreground">58 mm · 二值化 · 280×280</span>
       </div>
-      <p className="preview-source">{sourceLabel}</p>
+      <p className="mt-2 text-sm text-muted-foreground">{sourceLabel}</p>
       <div className="preview-stage">
         <div className="receipt-paper">
           <p className="receipt-brand">58 MM RECEIPT</p>
@@ -240,7 +240,7 @@ export default function ReceiptPreview({ items, payload, sourceLabel }) {
           </div>
         </div>
       </div>
-      <p className="help">图片会按 Floyd-Steinberg 转为纯黑/纯白。二维码尺寸由设备固定。普通文字每行最多 32 个半角位。</p>
+      <p className="mt-3 text-sm text-muted-foreground">图片会按 Floyd-Steinberg 转为纯黑/纯白。二维码尺寸由设备固定。普通文字每行最多 32 个半角位。</p>
     </section>
   );
 }

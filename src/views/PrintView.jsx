@@ -5,6 +5,13 @@ import CropModal from '../components/CropModal.jsx';
 import Modal from '../components/Modal.jsx';
 import ReceiptPreview from '../components/ReceiptPreview.jsx';
 import { developerPreviewIssue, validateDeveloperJson } from '../lib/payload.js';
+import { Badge } from '../components/ui/badge.jsx';
+import { Button } from '../components/ui/button.jsx';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card.jsx';
+import { Input } from '../components/ui/input.jsx';
+import { Label } from '../components/ui/label.jsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select.jsx';
+import { Textarea } from '../components/ui/textarea.jsx';
 
 export default function PrintView({ app, developerMode }) {
   const [importOpen, setImportOpen] = useState(false);
@@ -74,57 +81,61 @@ export default function PrintView({ app, developerMode }) {
 
   return (
     <>
-      <header className="page-intro">
+      <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="kicker">{developerMode ? '开发者模式' : '文本打印'}</p>
-          <h1>{developerMode ? '直接编辑请求 JSON，并对照预览。' : '把要打印的内容排成一张小票。'}</h1>
-          <p className="lede">58 mm 热敏纸，图片固定 280×280 黑白输出。设备信息会与 Telegram 监听共用。</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{developerMode ? '开发者模式' : '文本打印'}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{developerMode ? '直接编辑请求 JSON，并对照预览。' : '把要打印的内容排成一张小票。'}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">58 mm 热敏纸，图片固定 280×280 黑白输出。设备信息会与 Telegram 监听共用。</p>
         </div>
-        <div className={`status-chip ${app.printStatus === '已发送' ? 'ok' : app.printStatus.includes('失败') || app.printStatus.includes('失效') ? 'bad' : ''}`}>{app.printStatus}</div>
+        <Badge variant={app.printStatus === '已发送' ? 'success' : app.printStatus.includes('失败') || app.printStatus.includes('失效') ? 'destructive' : 'secondary'}>{app.printStatus}</Badge>
       </header>
 
-      <div className="print-layout">
-        <div className="stack">
-          <section className="panel">
-            <div className="panel-heading">
-              <div>
-                <p className="kicker">共享设备</p>
-                <h2>设备与接口</h2>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(320px,0.95fr)]">
+        <div className="grid gap-5">
+          <Card>
+            <CardHeader>
+              <CardDescription>共享设备</CardDescription>
+              <CardTitle>设备与接口</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+            <div className="space-y-2"><Label>设备 SN <span className="text-destructive">必填</span></Label><Input value={app.device.sn} onChange={(event) => app.updateDevice({ sn: event.target.value })} placeholder="例如：SN202408220001" autoComplete="off" /></div>
+            <div className="space-y-2"><Label>设备 SID <span className="text-destructive">必填</span></Label><Input value={app.device.sid} onChange={(event) => app.updateDevice({ sid: event.target.value })} placeholder="例如：wx-smart-device-sid" autoComplete="off" /></div>
+            <div className="space-y-2"><Label>account_type <span className="text-destructive">必填</span></Label><Input value={app.device.accountType} inputMode="numeric" onChange={(event) => app.updateDevice({ accountType: event.target.value })} placeholder="例如：2" autoComplete="off" /></div>
+            <div className="space-y-2">
+              <Label>已保存设备</Label>
+              <Select onValueChange={(value) => { if (value) app.loadSavedDevice(value); }}>
+                <SelectTrigger aria-label="选择已保存设备">
+                  <SelectValue placeholder="选择已保存设备" />
+                </SelectTrigger>
+                <SelectContent>
+                  {app.savedDevices.map((saved) => (
+                    <SelectItem key={`${saved.sn}-${saved.sid}`} value={JSON.stringify([saved.sn, saved.sid, saved.account_type])}>
+                      {saved.sn} · {saved.sid} · account_type {saved.account_type}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="icon" type="button" onClick={app.deleteSavedDevice} aria-label="删除已保存设备"><Trash2 /></Button>
+                <Button variant="secondary" type="button" onClick={app.saveDevice}><Save />保存当前设备</Button>
+                <Button variant="secondary" type="button" onClick={() => { setImportText(''); setImportOpen(true); }}><FileInput />从 JSON 导入</Button>
               </div>
             </div>
-            <label className="field"><span>设备 SN <em>必填</em></span><input value={app.device.sn} onChange={(event) => app.updateDevice({ sn: event.target.value })} placeholder="例如：SN202408220001" autoComplete="off" /></label>
-            <label className="field"><span>设备 SID <em>必填</em></span><input value={app.device.sid} onChange={(event) => app.updateDevice({ sid: event.target.value })} placeholder="例如：wx-smart-device-sid" autoComplete="off" /></label>
-            <label className="field"><span>account_type <em>必填</em></span><input value={app.device.accountType} inputMode="numeric" onChange={(event) => app.updateDevice({ accountType: event.target.value })} placeholder="例如：2" autoComplete="off" /></label>
-            <div className="device-actions">
-              <label className="field grow">
-                <span>已保存设备</span>
-                <select defaultValue="" onChange={(event) => { if (event.target.value) app.loadSavedDevice(event.target.value); }}>
-                  <option value="">选择已保存设备</option>
-                  {app.savedDevices.map((saved) => (
-                    <option key={`${saved.sn}-${saved.sid}`} value={JSON.stringify([saved.sn, saved.sid, saved.account_type])}>
-                      {saved.sn} · {saved.sid} · account_type {saved.account_type}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="icon-button" type="button" onClick={app.deleteSavedDevice} aria-label="删除已保存设备"><Trash2 size={16} /></button>
-              <button className="button secondary" type="button" onClick={app.saveDevice}><Save size={16} />保存当前设备</button>
-              <button className="button secondary" type="button" onClick={() => { setImportText(''); setImportOpen(true); }}><FileInput size={16} />从 JSON 导入</button>
-            </div>
-            <p className="help">当前仅保存一组共享设备。文本打印、已保存设备和 Telegram 监听都使用这一组 SN / SID / account_type。</p>
-          </section>
+            <p className="text-sm text-muted-foreground">当前仅保存一组共享设备。文本打印、已保存设备和 Telegram 监听都使用这一组 SN / SID / account_type。</p>
+            </CardContent>
+          </Card>
 
           <ContentEditor items={app.contentItems} setItems={app.setContentItems} onUnsupported={app.notifyUnsupported} onEditImage={(item) => openImageEditor(item)} />
 
-          <div className="print-actions">
-            <button className="button secondary" type="button" onClick={app.clearContent}><Eraser size={16} />清空内容</button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" type="button" onClick={app.clearContent}><Eraser />清空内容</Button>
             {developerMode ? null : (
-              <button className="button primary" type="button" disabled={app.printing} onClick={() => app.printReceipt({ developerMode: false })}>
-                <Printer size={16} />{app.printing ? '发送中…' : '发送打印'}
-              </button>
+              <Button type="button" disabled={app.printing} onClick={() => app.printReceipt({ developerMode: false })}>
+                <Printer />{app.printing ? '发送中…' : '发送打印'}
+              </Button>
             )}
           </div>
-          <p className="help">
+          <p className="text-sm text-muted-foreground">
             {app.storageMode === 'local'
               ? '设备与 Telegram 配置当前保存在项目目录的 config.json。'
               : '设备与 Telegram 配置当前保存在这个浏览器。'}
@@ -132,20 +143,20 @@ export default function PrintView({ app, developerMode }) {
           </p>
         </div>
 
-        <div className="stack">
+        <div className="grid gap-5">
           <ReceiptPreview
             items={app.contentItems}
             payload={developerPreview.payload}
             sourceLabel={developerPreview.label}
           />
-          <section className="panel">
-            <div className="panel-heading">
+          <Card>
+            <CardHeader className="flex-row items-start justify-between">
               <div>
-                <p className="kicker">请求内容</p>
-                <h2>请求 JSON</h2>
+                <CardDescription>请求内容</CardDescription>
+                <CardTitle>请求 JSON</CardTitle>
               </div>
-              <div className="inline-actions">
-                <button className="chip-button" type="button" onClick={async () => {
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" type="button" onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(developerMode ? app.developerJson : app.jsonText);
                     app.showNotice('success', '已复制', '请求 JSON 已复制到剪贴板。');
@@ -154,33 +165,35 @@ export default function PrintView({ app, developerMode }) {
                   }
                 }}
                 >
-                  <Copy size={16} />复制
-                </button>
-                {developerMode ? <button className="chip-button" type="button" onClick={app.resetDeveloperJson}><RotateCcw size={16} />恢复当前内容</button> : null}
+                  <Copy />复制
+                </Button>
+                {developerMode ? <Button variant="outline" size="sm" type="button" onClick={app.resetDeveloperJson}><RotateCcw />恢复当前内容</Button> : null}
               </div>
-            </div>
+            </CardHeader>
+            <CardContent>
             {developerMode ? (
               <>
-                <textarea className={`json-editor${app.developerStatus.type === 'invalid' ? ' invalid' : ''}`} spellCheck="false" value={app.developerJson} onChange={(event) => app.changeDeveloperJson(event.target.value)} aria-label="开发者模式请求 JSON" />
-                <div className="developer-footer">
-                  <p className={`help ${app.developerStatus.type}`}>{app.developerStatus.message}</p>
-                  <button className="button primary" type="button" disabled={app.printing} onClick={() => app.printReceipt({ developerMode: true })}>
-                    <Send size={16} />{app.printing ? '发送中…' : '校验并发送'}
-                  </button>
+                <Textarea className={`min-h-56 font-mono text-xs ${app.developerStatus.type === 'invalid' ? 'border-destructive' : ''}`} spellCheck="false" value={app.developerJson} onChange={(event) => app.changeDeveloperJson(event.target.value)} aria-label="开发者模式请求 JSON" />
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <p className={`text-sm ${app.developerStatus.type === 'invalid' ? 'text-destructive' : app.developerStatus.type === 'valid' ? 'text-emerald-600' : 'text-muted-foreground'}`}>{app.developerStatus.message}</p>
+                  <Button type="button" disabled={app.printing} onClick={() => app.printReceipt({ developerMode: true })}>
+                    <Send />{app.printing ? '发送中…' : '校验并发送'}
+                  </Button>
                 </div>
               </>
             ) : (
-              <pre className="json-code">{app.jsonText}</pre>
+              <pre className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{app.jsonText}</pre>
             )}
-          </section>
+            </CardContent>
+          </Card>
           {developerMode ? (
-            <section className="panel">
-              <div className="panel-heading">
+            <Card>
+              <CardHeader className="flex-row items-start justify-between">
                 <div>
-                  <p className="kicker">服务器返回</p>
-                  <h2>打印接口响应</h2>
+                  <CardDescription>服务器返回</CardDescription>
+                  <CardTitle>打印接口响应</CardTitle>
                 </div>
-                <button className="chip-button" type="button" onClick={async () => {
+                <Button variant="outline" size="sm" type="button" onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(app.serverResponse);
                     app.showNotice('success', '已复制', '服务器返回已复制到剪贴板。');
@@ -189,21 +202,23 @@ export default function PrintView({ app, developerMode }) {
                   }
                 }}
                 >
-                  <Copy size={16} />复制
-                </button>
-              </div>
-              <pre className="json-code">{app.serverResponse}</pre>
-            </section>
+                  <Copy />复制
+                </Button>
+              </CardHeader>
+              <CardContent>
+                <pre className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{app.serverResponse}</pre>
+              </CardContent>
+            </Card>
           ) : null}
         </div>
       </div>
 
       <Modal open={importOpen} title="从 JSON 导入设备" kicker="设备导入" onClose={() => setImportOpen(false)} wide>
-        <p className="help">粘贴包含顶层 device_sn、sid 和 account_type 的 JSON。导入后会保存并选中该设备。</p>
-        <textarea className="json-editor" value={importText} onChange={(event) => setImportText(event.target.value)} spellCheck="false" aria-label="设备 JSON" />
-        <div className="modal-actions">
-          <button className="button secondary" type="button" onClick={() => setImportOpen(false)}>取消</button>
-          <button className="button primary" type="button" onClick={() => { if (app.importDeviceJson(importText)) setImportOpen(false); }}>导入并选中</button>
+        <p className="text-sm text-muted-foreground">粘贴包含顶层 device_sn、sid 和 account_type 的 JSON。导入后会保存并选中该设备。</p>
+        <Textarea className="min-h-48 font-mono text-xs" value={importText} onChange={(event) => setImportText(event.target.value)} spellCheck="false" aria-label="设备 JSON" />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={() => setImportOpen(false)}>取消</Button>
+          <Button type="button" onClick={() => { if (app.importDeviceJson(importText)) setImportOpen(false); }}>导入并选中</Button>
         </div>
       </Modal>
 

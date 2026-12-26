@@ -161,7 +161,7 @@ npx wrangler login
 npx wrangler kv namespace create TELEGRAM_STATE
 ```
 
-把返回的 namespace id 写入 `wrangler.jsonc`：
+把返回的 namespace id 写入 `wrangler.jsonc` 里 `TELEGRAM_STATE` 的 `id`。文件里现在是占位 id `00000000000000000000000000000000`，部署前必须换成真实 id：
 
 ```jsonc
 "kv_namespaces": [

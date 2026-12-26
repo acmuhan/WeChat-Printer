@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Save } from 'lucide-react';
 import { DEFAULT_CACHE_EXPIRE_DAYS } from '../lib/constants.js';
 import { normalizeCacheExpireDays } from '../lib/storage.js';
+import { Badge } from '../components/ui/badge.jsx';
+import { Button } from '../components/ui/button.jsx';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card.jsx';
+import { Input } from '../components/ui/input.jsx';
+import { Label } from '../components/ui/label.jsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select.jsx';
+import { Switch } from '../components/ui/switch.jsx';
 
 function formFromHost(imageHost) {
   return {
@@ -46,77 +53,97 @@ export default function SettingsView({ app }) {
 
   return (
     <>
-      <header className="page-intro">
+      <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="kicker">设置</p>
-          <h1>选择图片去向，并决定配置存在哪里。</h1>
-          <p className="lede">{app.hosted ? '本地图片和 Telegram 图片都会由托管 Worker 上传到这里选择的图床。' : '本地图片和 Telegram 图片都会使用这里选择的图床上传。'}</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">设置</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">选择图片去向，并决定配置存在哪里。</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{app.hosted ? '本地图片和 Telegram 图片都会由托管 Worker 上传到这里选择的图床。' : '本地图片和 Telegram 图片都会使用这里选择的图床上传。'}</p>
         </div>
-        <div className="status-chip">{form.provider === 'cfbed' ? 'CloudFlare ImgBed' : '路过图床'}</div>
+        <Badge variant="secondary">{form.provider === 'cfbed' ? 'CloudFlare ImgBed' : '路过图床'}</Badge>
       </header>
 
-      <div className="settings-layout">
-        <section className="panel">
-          <div className="panel-heading"><div><p className="kicker">存储与图床</p><h2>图床设置</h2></div></div>
-          <form onSubmit={async (event) => {
-            event.preventDefault();
-            const saved = await app.saveImageHost(form);
-            if (saved) dirtyRef.current = {};
-          }}
-          >
-            <label className="field">
-              <span>配置存储位置</span>
-              <select value={app.hosted ? 'browser' : app.pendingStorageMode} disabled={app.hosted} onChange={(event) => app.setPendingStorageMode(event.target.value === 'local' ? 'local' : 'browser')}>
-                <option value="browser">浏览器存储</option>
-                <option value="local">本地配置文件</option>
-              </select>
-            </label>
-            <p className="help">{app.hosted ? '托管模式把配置保存在当前浏览器。服务器不会把设备 SN、SID、Bot Token 或图床密钥回传给未登录用户。' : pendingCopy}</p>
-            <label className="field">
-              <span>图床服务</span>
-              <select value={form.provider} onChange={(event) => updateForm({ provider: event.target.value === 'cfbed' ? 'cfbed' : 'imgchr' })}>
-                <option value="imgchr">路过图床（Imgchr）</option>
-                <option value="cfbed">CloudFlare ImgBed</option>
-              </select>
-            </label>
-            {form.provider === 'cfbed' ? (
-              <>
-                <label className="field"><span>站点地址 <em>必填</em></span><input type="url" value={form.baseUrl} onChange={(event) => updateForm({ baseUrl: event.target.value })} placeholder="例如：https://img.example.com" /></label>
-                <div className="double-grid">
-                  <label className="field"><span>API Token</span><input type="password" value={form.token} onChange={(event) => updateForm({ token: event.target.value })} autoComplete="off" /></label>
-                  <label className="field"><span>上传认证码</span><input type="password" value={form.authCode} onChange={(event) => updateForm({ authCode: event.target.value })} autoComplete="off" /></label>
-                </div>
-                <label className="field compact">
-                  <span>上传渠道</span>
-                  <select value={form.uploadChannel} onChange={(event) => updateForm({ uploadChannel: event.target.value })}>
-                    <option value="">使用站点默认渠道</option>
-                    <option value="telegram">Telegram</option>
-                    <option value="cfr2">Cloudflare R2</option>
-                    <option value="s3">S3</option>
-                    <option value="discord">Discord</option>
-                    <option value="huggingface">HuggingFace</option>
-                    <option value="webdav">WebDAV</option>
-                  </select>
-                </label>
-                <label className="field compact"><span>缓存过期天数</span><input type="number" min="0" max="36500" value={form.cacheExpireDays} onChange={(event) => updateForm({ cacheExpireDays: event.target.value })} /></label>
-                <label className="switch-row"><input type="checkbox" checked={form.deleteExpiredCache} onChange={(event) => updateForm({ deleteExpiredCache: event.target.checked })} /><span>自动删除过期远程图片</span></label>
-              </>
-            ) : (
-              <p className="help">路过图床无需额外配置。相同 Telegram 媒体默认缓存 {DEFAULT_CACHE_EXPIRE_DAYS} 天。</p>
-            )}
-            <button className="button primary wide" type="submit" disabled={app.savingHost}><Save size={16} />{app.savingHost ? '保存中…' : '保存图床设置'}</button>
-          </form>
-        </section>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
+        <Card>
+          <CardHeader>
+            <CardDescription>存储与图床</CardDescription>
+            <CardTitle>图床设置</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form className="space-y-4" onSubmit={async (event) => {
+              event.preventDefault();
+              const saved = await app.saveImageHost(form);
+              if (saved) dirtyRef.current = {};
+            }}
+            >
+              <div className="space-y-2">
+                <Label>配置存储位置</Label>
+                <Select value={app.hosted ? 'browser' : app.pendingStorageMode} disabled={app.hosted} onValueChange={(value) => app.setPendingStorageMode(value === 'local' ? 'local' : 'browser')}>
+                  <SelectTrigger aria-label="配置存储位置"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="browser">浏览器存储</SelectItem>
+                    <SelectItem value="local">本地配置文件</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="text-sm text-muted-foreground">{app.hosted ? '托管模式把配置保存在当前浏览器。服务器不会把设备 SN、SID、Bot Token 或图床密钥回传给未登录用户。' : pendingCopy}</p>
+              <div className="space-y-2">
+                <Label>图床服务</Label>
+                <Select value={form.provider} onValueChange={(value) => updateForm({ provider: value === 'cfbed' ? 'cfbed' : 'imgchr' })}>
+                  <SelectTrigger aria-label="图床服务"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="imgchr">路过图床（Imgchr）</SelectItem>
+                    <SelectItem value="cfbed">CloudFlare ImgBed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {form.provider === 'cfbed' ? (
+                <>
+                  <div className="space-y-2"><Label>站点地址 <span className="text-destructive">必填</span></Label><Input type="url" value={form.baseUrl} onChange={(event) => updateForm({ baseUrl: event.target.value })} placeholder="例如：https://img.example.com" /></div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2"><Label>API Token</Label><Input type="password" value={form.token} onChange={(event) => updateForm({ token: event.target.value })} autoComplete="off" /></div>
+                    <div className="space-y-2"><Label>上传认证码</Label><Input type="password" value={form.authCode} onChange={(event) => updateForm({ authCode: event.target.value })} autoComplete="off" /></div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>上传渠道</Label>
+                    <Select value={form.uploadChannel || 'default'} onValueChange={(value) => updateForm({ uploadChannel: value === 'default' ? '' : value })}>
+                      <SelectTrigger aria-label="上传渠道"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="default">使用站点默认渠道</SelectItem>
+                        <SelectItem value="telegram">Telegram</SelectItem>
+                        <SelectItem value="cfr2">Cloudflare R2</SelectItem>
+                        <SelectItem value="s3">S3</SelectItem>
+                        <SelectItem value="discord">Discord</SelectItem>
+                        <SelectItem value="huggingface">HuggingFace</SelectItem>
+                        <SelectItem value="webdav">WebDAV</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2"><Label>缓存过期天数</Label><Input type="number" min="0" max="36500" value={form.cacheExpireDays} onChange={(event) => updateForm({ cacheExpireDays: event.target.value })} /></div>
+                  <label className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+                    <span className="text-sm">自动删除过期远程图片</span>
+                    <Switch checked={form.deleteExpiredCache} onCheckedChange={(checked) => updateForm({ deleteExpiredCache: checked })} />
+                  </label>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">路过图床无需额外配置。相同 Telegram 媒体默认缓存 {DEFAULT_CACHE_EXPIRE_DAYS} 天。</p>
+              )}
+              <Button className="w-full" type="submit" disabled={app.savingHost}><Save />{app.savingHost ? '保存中…' : '保存图床设置'}</Button>
+            </form>
+          </CardContent>
+        </Card>
 
-        <aside className="panel">
-          <div className="panel-heading"><div><p className="kicker">说明</p><h2>连接与安全</h2></div></div>
-          <ul className="info-list">
-            <li><strong>按需授权</strong><span>仅上传需要 upload；开启自动删除还需要 delete 权限。</span></li>
-            <li><strong>按选择保存</strong><span>{app.hosted ? '托管模式把配置保存在当前浏览器。上传请求由 Cloudflare Worker 发出，未登录用户不能读取这些设置。' : '配置可保存在当前浏览器，也可以写入程序目录的 config.json。上传请求始终由本机服务发出。'}</span></li>
-            <li><strong>直链输出</strong><span>上传请求使用 returnFormat=full，优先读取响应中的 publicUrl。</span></li>
-          </ul>
-          <a className="text-link" href="https://cfbed.sanyue.de/api/upload.html" target="_blank" rel="noreferrer">查看 CloudFlare ImgBed 上传 API</a>
-        </aside>
+        <Card>
+          <CardHeader>
+            <CardDescription>说明</CardDescription>
+            <CardTitle>连接与安全</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <div><strong>按需授权</strong><p className="mt-1 text-muted-foreground">仅上传需要 upload；开启自动删除还需要 delete 权限。</p></div>
+            <div><strong>按选择保存</strong><p className="mt-1 text-muted-foreground">{app.hosted ? '托管模式把配置保存在当前浏览器。上传请求由 Cloudflare Worker 发出，未登录用户不能读取这些设置。' : '配置可保存在当前浏览器，也可以写入程序目录的 config.json。上传请求始终由本机服务发出。'}</p></div>
+            <div><strong>直链输出</strong><p className="mt-1 text-muted-foreground">上传请求使用 returnFormat=full，优先读取响应中的 publicUrl。</p></div>
+            <a className="inline-flex underline underline-offset-4" href="https://cfbed.sanyue.de/api/upload.html" target="_blank" rel="noreferrer">查看 CloudFlare ImgBed 上传 API</a>
+          </CardContent>
+        </Card>
       </div>
     </>
   );

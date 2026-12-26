@@ -1,0 +1,182 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: oklch(0.985 0.002 247);
+  --foreground: oklch(0.21 0.02 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.02 255);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.02 255);
+  --primary: oklch(0.45 0.14 255);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.005 255);
+  --secondary-foreground: oklch(0.28 0.02 255);
+  --muted: oklch(0.96 0.005 255);
+  --muted-foreground: oklch(0.5 0.02 255);
+  --accent: oklch(0.96 0.01 255);
+  --accent-foreground: oklch(0.28 0.02 255);
+  --destructive: oklch(0.55 0.2 25);
+  --border: oklch(0.9 0.01 255);
+  --input: oklch(0.9 0.01 255);
+  --ring: oklch(0.45 0.14 255);
+  --radius: 0.7rem;
+}
+
+.dark {
+  --background: oklch(0.16 0.015 255);
+  --foreground: oklch(0.97 0.005 255);
+  --card: oklch(0.2 0.015 255);
+  --card-foreground: oklch(0.97 0.005 255);
+  --popover: oklch(0.2 0.015 255);
+  --popover-foreground: oklch(0.97 0.005 255);
+  --primary: oklch(0.72 0.12 255);
+  --primary-foreground: oklch(0.18 0.03 255);
+  --secondary: oklch(0.26 0.015 255);
+  --secondary-foreground: oklch(0.97 0.005 255);
+  --muted: oklch(0.26 0.015 255);
+  --muted-foreground: oklch(0.72 0.02 255);
+  --accent: oklch(0.26 0.015 255);
+  --accent-foreground: oklch(0.97 0.005 255);
+  --destructive: oklch(0.68 0.18 25);
+  --border: oklch(0.32 0.015 255);
+  --input: oklch(0.32 0.015 255);
+  --ring: oklch(0.72 0.12 255);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* { border-color: var(--border); }
+html, body, #root { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+button, input, textarea, select { font: inherit; }
+img, canvas { max-width: 100%; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.preview-stage {
+  min-height: 280px;
+  display: grid;
+  place-items: center;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, transparent, rgb(0 0 0 / 0.03)),
+    var(--muted) radial-gradient(color-mix(in srgb, var(--border) 80%, transparent) 0.8px, transparent 0.8px);
+  background-size: auto, 14px 14px;
+}
+.receipt-paper {
+  position: relative;
+  width: min(280px, 100%);
+  min-height: 320px;
+  padding: 22px 18px 28px;
+  background: #fffdf8;
+  color: #1f2933;
+  box-shadow: 0 18px 36px rgb(15 23 22 / 0.16);
+}
+.receipt-paper::before, .receipt-paper::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background: radial-gradient(circle at 8px 0, transparent 7px, #fffdf8 8px) 0 0 / 16px 10px repeat-x;
+}
+.receipt-paper::before { top: -9px; transform: rotate(180deg); }
+.receipt-paper::after { bottom: -9px; }
+.receipt-brand { margin: 0 0 12px; color: #6b7280; font-size: 11px; letter-spacing: 0.16em; text-align: center; }
+.receipt-image-wrap, .receipt-qr-wrap { display: flex; margin: 10px 0; }
+.align-0 { justify-content: flex-start; }
+.align-1 { justify-content: center; }
+.align-2 { justify-content: flex-end; }
+.receipt-image-wrap canvas { max-width: 168px; max-height: 168px; image-rendering: pixelated; }
+.receipt-qr { width: 132px; height: 132px; display: grid; place-items: center; }
+.receipt-qr img { width: 132px; height: 132px; image-rendering: pixelated; }
+.receipt-qr-empty, .receipt-empty { color: #6b7280; font-size: 14px; }
+.receipt-text { width: 100%; color: #1f2933; font-size: 16px; line-height: 1.35; }
+.receipt-text-line { display: block; width: 131%; transform: scaleX(0.76); transform-origin: center; }
+.receipt-text.align-0 .receipt-text-line { transform-origin: left; }
+.receipt-text.align-2 .receipt-text-line { margin-left: -31%; transform-origin: right; }
+.scaled-receipt-text.font-height-1 { font-size: 20px; }
+.scaled-receipt-text.font-height-2 { font-size: 24px; }
+.scaled-receipt-text.font-width-0 .receipt-text-line { transform: scaleX(0.76); }
+.scaled-receipt-text.font-width-1 .receipt-text-line { width: 65.5%; transform: scaleX(1.52); }
+.scaled-receipt-text.font-width-2 .receipt-text-line { width: 40.94%; transform: scaleX(2.43); }
+.scaled-receipt-text.font-width-1.align-0 .receipt-text-line, .scaled-receipt-text.font-width-2.align-0 .receipt-text-line { margin-left: 0; transform-origin: left; }
+.scaled-receipt-text.font-width-1.align-1 .receipt-text-line { margin-left: 17.25%; transform-origin: center; }
+.scaled-receipt-text.font-width-2.align-1 .receipt-text-line { margin-left: 29.53%; transform-origin: center; }
+.scaled-receipt-text.font-width-1.align-2 .receipt-text-line { margin-left: 34.5%; transform-origin: right; }
+.scaled-receipt-text.font-width-2.align-2 .receipt-text-line { margin-left: 59.06%; transform-origin: right; }
+.receipt-text-flow-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.receipt-text-flow-cell { min-width: 0; overflow: hidden; }
+.receipt-eol { height: 18px; }
+.receipt-table-wrap { width: 100%; margin: 10px 0 7px; overflow: hidden; }
+.receipt-table-row { display: grid; border-bottom: 1px dotted #d5e3e0; }
+.receipt-table-cell { min-width: 0; padding: 4px 2px; overflow-wrap: anywhere; }
+.receipt-table-cell-line { display: block; }
+.receipt-table-wrap.font-height-1 .receipt-table-cell { font-size: 18px; line-height: 1.3; }
+.receipt-table-wrap.font-height-2 .receipt-table-cell { font-size: 22px; line-height: 1.35; }
+.receipt-table-wrap.font-width-1 .receipt-table-cell-line { width: 50%; transform: scaleX(2); }
+.receipt-table-wrap.font-width-2 .receipt-table-cell-line { width: 31.25%; transform: scaleX(3.2); }
+.receipt-table-wrap.font-width-1 .receipt-table-cell.align-0 .receipt-table-cell-line, .receipt-table-wrap.font-width-2 .receipt-table-cell.align-0 .receipt-table-cell-line { margin-left: 0; transform-origin: left; }
+.receipt-table-wrap.font-width-1 .receipt-table-cell.align-1 .receipt-table-cell-line { margin-left: 25%; transform-origin: center; }
+.receipt-table-wrap.font-width-2 .receipt-table-cell.align-1 .receipt-table-cell-line { margin-left: 34.375%; transform-origin: center; }
+.receipt-table-wrap.font-width-1 .receipt-table-cell.align-2 .receipt-table-cell-line { margin-left: 50%; transform-origin: right; }
+.receipt-table-wrap.font-width-2 .receipt-table-cell.align-2 .receipt-table-cell-line { margin-left: 68.75%; transform-origin: right; }
+
+.crop-stage { position: relative; width: min(320px, 100%); margin: 0 auto 16px; }
+.crop-stage canvas { display: block; width: 100%; height: auto; background: #e8eef2; }
+.crop-selection { position: absolute; border: 2px solid var(--primary); box-shadow: 0 0 0 999px rgb(0 0 0 / 0.35); cursor: move; touch-action: none; }
+.crop-handle { position: absolute; width: 12px; height: 12px; background: var(--primary); border: 2px solid white; }
+.crop-handle.nw { left: -6px; top: -6px; }
+.crop-handle.ne { right: -6px; top: -6px; }
+.crop-handle.sw { left: -6px; bottom: -6px; }
+.crop-handle.se { right: -6px; bottom: -6px; }
+.crop-preview { display: grid; justify-items: center; gap: 8px; margin-bottom: 16px; }
+.crop-preview canvas { width: 180px; height: 180px; image-rendering: pixelated; border: 1px solid var(--border); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

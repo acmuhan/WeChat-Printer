@@ -53,21 +53,19 @@ function loginPage(message = '', status = message ? 401 : 200) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>登录 · 小票机打印台</title>
   <style>
-    :root { color-scheme: light dark; font-family: "Noto Sans SC", "PingFang SC", sans-serif; }
-    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #f0fdfa; color: #134e4a; }
-    form { width: min(420px, calc(100% - 32px)); padding: 28px; border-radius: 20px; background: white; box-shadow: 0 16px 40px rgba(19,78,74,.08); }
-    h1 { margin: 0 0 8px; font-size: 28px; }
-    p { color: #3f5f5c; }
-    label { display: grid; gap: 8px; font-weight: 700; }
-    input, button { min-height: 44px; border-radius: 12px; font: inherit; }
-    input { padding: 10px 12px; border: 1px solid #b7d4cf; }
-    button { margin-top: 16px; width: 100%; border: 0; background: #c2410c; color: white; font-weight: 700; }
-    .error { color: #b91c1c; }
+    :root { color-scheme: light dark; font-family: "Noto Sans SC", "PingFang SC", sans-serif; --bg: #f7f8fb; --card: #ffffff; --text: #1f2937; --muted: #6b7280; --border: #e5e7eb; --primary: #2563eb; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--text); }
+    form { width: min(420px, calc(100% - 32px)); padding: 28px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); box-shadow: 0 12px 32px rgb(15 23 42 / 0.08); }
+    h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.02em; }
+    p { color: var(--muted); line-height: 1.5; }
+    label { display: grid; gap: 8px; font-weight: 600; font-size: 14px; }
+    input, button { min-height: 40px; border-radius: 8px; font: inherit; }
+    input { padding: 8px 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+    button { margin-top: 16px; width: 100%; border: 0; background: var(--primary); color: white; font-weight: 600; }
+    .error { color: #dc2626; }
     @media (prefers-color-scheme: dark) {
-      body { background: #0f1f1d; color: #e7f6f3; }
-      form { background: #16302c; }
-      p { color: #b7d4cf; }
-      input { background: #102623; color: #e7f6f3; border-color: #2d524c; }
+      :root { --bg: #111827; --card: #1f2937; --text: #f9fafb; --muted: #9ca3af; --border: #374151; --primary: #60a5fa; }
+      button { color: #111827; }
     }
   </style>
 </head>
@@ -146,11 +144,20 @@ async function fetchPublicImage(startUrl) {
   let current = startUrl;
   for (let hop = 0; hop < 5; hop += 1) {
     if (imageProxy.isBlockedImageUrl(current)) return { error: 'Image host is not allowed', status: 400 };
-    const upstream = await fetch(current, { redirect: 'manual' });
+    let upstream;
+    try {
+      upstream = await fetch(current, { redirect: 'manual' });
+    } catch {
+      return { error: 'Image request failed', status: 502 };
+    }
     if (upstream.status >= 300 && upstream.status < 400) {
       const location = upstream.headers.get('location');
       if (!location) return { error: 'Image request failed', status: 502 };
-      current = new URL(location, current);
+      try {
+        current = new URL(location, current);
+      } catch {
+        return { error: 'Image request failed', status: 502 };
+      }
       continue;
     }
     return { upstream, finalUrl: current };
@@ -163,15 +170,19 @@ async function proxyImage(url) {
   try { target = new URL(url.searchParams.get('url')); } catch { return text('A valid image URL is required', 400); }
   if (!['http:', 'https:'].includes(target.protocol)) return text('Only HTTP(S) image URLs are supported', 400);
   if (imageProxy.isBlockedImageUrl(target)) return text('Image host is not allowed', 400);
-  const fetched = await fetchPublicImage(target);
-  if (fetched.error) return text(fetched.error, fetched.status);
-  const upstream = fetched.upstream;
-  if (!upstream.ok) return text('Image request failed', upstream.status || 502);
-  const bytes = new Uint8Array(await upstream.arrayBuffer());
-  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return text('Image is too large', 413);
-  const contentType = imageProxy.resolveImageType(upstream.headers.get('content-type'), bytes);
-  if (!contentType) return text('Only PNG, JPEG, GIF, WebP, or BMP images are allowed', 415);
-  return new Response(bytes, { headers: imageProxy.imageProxyHeaders(contentType) });
+  try {
+    const fetched = await fetchPublicImage(target);
+    if (fetched.error) return text(fetched.error, fetched.status);
+    const upstream = fetched.upstream;
+    if (!upstream.ok) return text('Image request failed', upstream.status || 502);
+    const bytes = new Uint8Array(await upstream.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return text('Image is too large', 413);
+    const contentType = imageProxy.resolveImageType(upstream.headers.get('content-type'), bytes);
+    if (!contentType) return text('Only PNG, JPEG, GIF, WebP, or BMP images are allowed', 415);
+    return new Response(bytes, { headers: imageProxy.imageProxyHeaders(contentType) });
+  } catch {
+    return text('Image request failed', 502);
+  }
 }
 
 function parseDataUrl(dataUrl, maxBytes) {
@@ -798,6 +809,7 @@ export default {
       return env.ASSETS.fetch(request);
     } catch {
       const url = new URL(request.url);
+      if (url.pathname === '/api/image') return text('Image request failed', 502);
       if (url.pathname.startsWith('/api/')) return json({ error: 'unauthorized' }, 401);
       return loginPage();
     }

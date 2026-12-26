@@ -22,17 +22,41 @@
     return ALLOWED_IMAGE_TYPES.has(type) ? type : '';
   }
 
-  function parseIpv4(host) {
-    const parts = String(host || '').split('.');
-    if (parts.length !== 4) return null;
-    const nums = parts.map((part) => Number(part));
-    if (parts.some((part) => !/^\d{1,3}$/.test(part)) || nums.some((num) => !Number.isInteger(num) || num < 0 || num > 255)) return null;
-    return nums;
+  function parseNumericToken(token) {
+    const text = String(token || '').trim().toLowerCase();
+    if (!text || /[.+-]/.test(text)) return null;
+    if (/^0x[0-9a-f]+$/.test(text)) {
+      const value = Number.parseInt(text.slice(2), 16);
+      return Number.isSafeInteger(value) ? value : null;
+    }
+    if (text.length > 1 && /^0[0-7]+$/.test(text)) {
+      const value = Number.parseInt(text, 8);
+      return Number.isSafeInteger(value) ? value : null;
+    }
+    if (/^\d+$/.test(text)) {
+      const value = Number(text);
+      return Number.isSafeInteger(value) ? value : null;
+    }
+    return null;
   }
 
-  function ipv4FromMapped(host) {
-    const mapped = String(host || '').toLowerCase().match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    return mapped ? parseIpv4(mapped[1]) : null;
+  function octetsFromInt(value) {
+    const address = value >>> 0;
+    return [(address >>> 24) & 255, (address >>> 16) & 255, (address >>> 8) & 255, address & 255];
+  }
+
+  function parseIpv4(host) {
+    const text = String(host || '').trim().toLowerCase();
+    if (!text || text.includes(':') || !/^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$/.test(text)) return null;
+    const parts = text.split('.').map(parseNumericToken);
+    if (parts.some((part) => part == null || part < 0)) return null;
+    let value = null;
+    if (parts.length === 1 && parts[0] <= 0xffffffff) value = parts[0];
+    if (parts.length === 2 && parts[0] <= 0xff && parts[1] <= 0xffffff) value = parts[0] * 0x1000000 + parts[1];
+    if (parts.length === 3 && parts[0] <= 0xff && parts[1] <= 0xff && parts[2] <= 0xffff) value = parts[0] * 0x1000000 + parts[1] * 0x10000 + parts[2];
+    if (parts.length === 4 && parts.every((part) => part <= 0xff)) value = parts[0] * 0x1000000 + parts[1] * 0x10000 + parts[2] * 0x100 + parts[3];
+    if (value == null || value > 0xffffffff) return null;
+    return octetsFromInt(value);
   }
 
   function isBlockedIpv4(nums) {
@@ -47,34 +71,53 @@
   }
 
   function expandIpv6(host) {
-    const raw = String(host || '').toLowerCase();
-    if (!raw.includes(':')) return null;
-    const [left, right] = raw.split('::');
-    const head = left ? left.split(':') : [];
-    const tail = right ? right.split(':') : [];
-    if (raw.includes('::')) {
+    let raw = String(host || '').toLowerCase();
+    const embedded = raw.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+    if (embedded) {
+      const octets = parseIpv4(embedded[2]);
+      if (!octets) return null;
+      const high = ((octets[0] << 8) | octets[1]).toString(16);
+      const low = ((octets[2] << 8) | octets[3]).toString(16);
+      raw = `${embedded[1]}${high}:${low}`;
+    }
+    if (!raw.includes(':') || raw.includes(':::')) return null;
+    const halves = raw.split('::');
+    if (halves.length > 2) return null;
+    const head = halves[0] ? halves[0].split(':') : [];
+    const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+    if (halves.length === 2) {
       const fill = 8 - head.length - tail.length;
       if (fill < 0) return null;
-      return [...head, ...Array(fill).fill('0'), ...tail];
+      return [...head, ...Array(fill).fill('0'), ...tail].map((part) => Number.parseInt(part || '0', 16));
     }
-    return raw.split(':').length === 8 ? raw.split(':') : null;
+    if (head.length !== 8) return null;
+    return head.map((part) => Number.parseInt(part || '0', 16));
+  }
+
+  function ipv4FromIpv6(words) {
+    if (!words || words.length !== 8 || words.some((word) => !Number.isInteger(word) || word < 0 || word > 0xffff)) return null;
+    const mapped = words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff;
+    const compatible = words.slice(0, 6).every((word) => word === 0) && (words[6] !== 0 || words[7] !== 0);
+    if (!mapped && !compatible) return null;
+    return [(words[6] >> 8) & 255, words[6] & 255, (words[7] >> 8) & 255, words[7] & 255];
   }
 
   function isBlockedIpv6(host) {
-    const mapped = ipv4FromMapped(host);
-    if (mapped) return isBlockedIpv4(mapped);
-    const parts = expandIpv6(host);
-    if (!parts) return false;
-    const first = parseInt(parts[0] || '0', 16);
-    if (parts.every((part) => parseInt(part || '0', 16) === 0)) return true;
-    if (parts.slice(0, 7).every((part) => parseInt(part || '0', 16) === 0) && parseInt(parts[7] || '0', 16) === 1) return true;
+    const words = expandIpv6(host);
+    if (!words || words.some((word) => !Number.isInteger(word) || word < 0 || word > 0xffff)) return false;
+    const embedded = ipv4FromIpv6(words);
+    if (embedded) return isBlockedIpv4(embedded);
+    const first = words[0];
+    if (words.every((word) => word === 0)) return true;
+    if (words.slice(0, 7).every((word) => word === 0) && words[7] === 1) return true;
     if ((first & 0xffc0) === 0xfe80) return true;
     if ((first & 0xfe00) === 0xfc00) return true;
+    if ((first & 0xff00) === 0xff00) return true;
     return false;
   }
 
   function hostnameOf(value) {
-    return String(value || '').replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+    return String(value || '').trim().replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   }
 
   function isBlockedImageHost(hostname) {

@@ -3,6 +3,14 @@
   "name": "wechat-printer",
   "main": "./worker/index.mjs",
   "compatibility_date": "2026-12-25",
+  "kv_namespaces": [
+    {
+      // Create the namespace with `npx wrangler kv namespace create TELEGRAM_STATE`
+      // and replace this placeholder before deploying. The real id is required for hosted Telegram.
+      "binding": "TELEGRAM_STATE",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
