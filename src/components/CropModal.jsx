@@ -131,7 +131,7 @@ export default function CropModal({ file, item, onClose, onApply }) {
   } : undefined;
 
   return (
-    <Modal open={Boolean(file)} title={cropState?.phase === 'processing' ? '调整打印效果' : '裁剪图片'} kicker="图片编辑" onClose={onClose} wide>
+    <Modal open={Boolean(file)} title={cropState?.phase === 'processing' ? '调整' : '裁剪'} onClose={onClose} wide>
       {!cropState ? <p className="text-sm text-muted-foreground">正在读取图片…</p> : (
         <>
           {cropState.phase === 'crop' ? (
@@ -146,7 +146,7 @@ export default function CropModal({ file, item, onClose, onApply }) {
             </div>
           ) : (
             <div className="crop-preview">
-              <span>处理预览 · 280 × 280</span>
+              <span>预览</span>
               <canvas ref={previewRef} />
             </div>
           )}
@@ -186,7 +186,7 @@ export default function CropModal({ file, item, onClose, onApply }) {
                   </Select>
                 </div>
               ) : null}
-              <p className="text-sm text-muted-foreground">打印机无法保留透明图层。输出为 280×280 黑白图。</p>
+              <p className="text-sm text-muted-foreground">透明区域会换成所选底色。</p>
             </>
           )}
           <div className="flex justify-end gap-2">

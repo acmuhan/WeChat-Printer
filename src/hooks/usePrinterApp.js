@@ -45,7 +45,7 @@ export function usePrinterApp() {
   const [pendingStorageMode, setPendingStorageMode] = useState(browserStorageMode);
   const [localConfig, setLocalConfig] = useState(null);
   const [blacklist, setBlacklist] = useState(Array.isArray(restored.telegram.blacklist) ? restored.telegram.blacklist : []);
-  const [noticeState, setNoticeState] = useState(notice('info', '打印前检查', '请确认设备 SN、SID、account_type 已填写，并确保当前网络可以访问微信支付打印接口。'));
+  const [noticeState, setNoticeState] = useState(notice('info', '', ''));
   const [printStatus, setPrintStatus] = useState('准备打印');
   const [serverOnline, setServerOnline] = useState(null);
   const [hosted, setHosted] = useState(false);
@@ -58,7 +58,7 @@ export function usePrinterApp() {
   });
   const [developerJson, setDeveloperJson] = useState('');
   const [developerDirty, setDeveloperDirty] = useState(false);
-  const [developerStatus, setDeveloperStatus] = useState({ message: 'JSON 可编辑', type: '' });
+  const [developerStatus, setDeveloperStatus] = useState({ message: '', type: '' });
   const [serverResponse, setServerResponse] = useState('尚未发送请求');
   const [printing, setPrinting] = useState(false);
   const [savingHost, setSavingHost] = useState(false);
@@ -108,8 +108,9 @@ export function usePrinterApp() {
 
   const showNotice = useCallback((type, title, message) => {
     setNoticeState(notice(type, title, message));
-    if (type === 'success') toast.success(title, { description: message });
-    if (type === 'error') toast.error(title, { description: message });
+    if (type === 'success') toast.success(title, message ? { description: message } : undefined);
+    if (type === 'error') toast.error(title, message ? { description: message } : undefined);
+    if (type === 'info') toast(title, message ? { description: message } : undefined);
   }, []);
 
   const persistDeviceDraft = useCallback((nextDevice) => {
@@ -168,7 +169,7 @@ export function usePrinterApp() {
           const response = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
           if (!response.ok) throw new Error('本地配置文件写入失败');
         } catch (error) {
-          showNotice('error', '本地配置保存失败', error.message);
+          showNotice('error', '保存失败', error.message);
         }
       })();
     }, 250);
@@ -197,7 +198,7 @@ export function usePrinterApp() {
 
   const notifyUnsupported = useCallback((value) => {
     if (containsUnsupportedText(value)) {
-      showNotice('info', '不支持的字符将被忽略', '这台打印机不支持部分 emoji、上下标和修饰字符；它们不会出现在预览和打印内容中，点击“发送打印”仍会继续发送请求。');
+      showNotice('info', '部分字符无法打印', 'emoji、上下标等会被忽略。');
     }
   }, [showNotice]);
 
@@ -261,7 +262,7 @@ export function usePrinterApp() {
           setStorageMode('browser');
           setPendingStorageMode('browser');
           localStorage.setItem(STORAGE_MODE_KEY, 'browser');
-          showNotice('error', '本地配置不可用', '未找到有效的 config.json，已回退到浏览器配置。');
+          showNotice('error', '本地配置不可用', '已改用浏览器配置。');
         }
       } catch (error) {
         if (cancelled) return;
@@ -270,7 +271,7 @@ export function usePrinterApp() {
           setStorageMode('browser');
           setPendingStorageMode('browser');
           localStorage.setItem(STORAGE_MODE_KEY, 'browser');
-          showNotice('error', '本地配置读取失败', `${error.message}，已回退到浏览器配置。`);
+          showNotice('error', '读取失败', '已改用浏览器配置。');
         }
       } finally {
         hydrating.current = false;
@@ -329,7 +330,7 @@ export function usePrinterApp() {
     const sid = device.sid.trim();
     const accountType = String(device.accountType).trim();
     if (!sn || !sid || !accountType || !Number.isFinite(Number(accountType))) {
-      showNotice('error', '无法保存设备', '请填写有效的设备 SN、设备 SID 和 account_type。');
+      showNotice('error', '无法保存', '请填写 SN、SID 和 account_type。');
       return;
     }
     persistDeviceDraft({ sn, sid, accountType });
@@ -340,7 +341,7 @@ export function usePrinterApp() {
       scheduleLocalConfigSave(next);
       setLocalConfig(next);
     }
-    showNotice('success', '设备已保存', '设备信息已保存为唯一共享 device，文本打印和 Telegram 会共用这一组信息。');
+    showNotice('success', '已保存', '');
   }, [currentConfig, device, persistDeviceDraft, scheduleLocalConfigSave, showNotice, storageMode]);
 
   const loadSavedDevice = useCallback((value) => {
@@ -350,7 +351,7 @@ export function usePrinterApp() {
     const next = { sn: parsed[0], sid: parsed[1], accountType: String(parsed[2] ?? 2) };
     setDevice(next);
     persistDeviceDraft(next);
-    showNotice('info', '设备已调用', '已加载保存的设备信息，可以直接编辑或发送打印。');
+    showNotice('info', '已切换设备', '');
   }, [persistDeviceDraft, showNotice]);
 
   const deleteSavedDevice = useCallback(() => {
@@ -367,27 +368,27 @@ export function usePrinterApp() {
       localStorage.removeItem(SAVED_DEVICES_KEY);
     }
     setDeviceVersion((value) => value + 1);
-    showNotice('info', '设备已删除', '已清除唯一共享 device 的设备信息。');
+    showNotice('info', '已清除设备', '');
   }, [currentConfig, persistDeviceDraft, scheduleLocalConfigSave, showNotice, storageMode]);
 
   const importDeviceJson = useCallback((raw) => {
     let payload;
     try { payload = JSON.parse(String(raw || '').trim()); } catch (error) {
-      showNotice('error', 'JSON 导入失败', `JSON 格式错误：${error.message}`);
+      showNotice('error', '导入失败', 'JSON 格式不对。');
       return false;
     }
     const sn = payload && payload.device_sn != null ? String(payload.device_sn).trim() : '';
     const sid = payload && payload.sid != null ? String(payload.sid).trim() : '';
     const accountType = payload && payload.account_type != null ? String(payload.account_type).trim() : '';
     if (!sn || !sid || !accountType || !Number.isFinite(Number(accountType))) {
-      showNotice('error', 'JSON 导入失败', 'JSON 顶层必须包含有效的 device_sn、sid 和 account_type。');
+      showNotice('error', '导入失败', '需要 device_sn、sid 和 account_type。');
       return false;
     }
     const next = { sn, sid, accountType };
     setDevice(next);
     persistDeviceDraft(next);
     setDeviceVersion((value) => value + 1);
-    showNotice('success', '设备 JSON 已导入', `已提取并选中设备 ${sn}。`);
+    showNotice('success', '已导入', sn);
     return true;
   }, [persistDeviceDraft, showNotice]);
 
@@ -395,7 +396,7 @@ export function usePrinterApp() {
     setContentItems(defaultContentItems());
     setDeveloperDirty(false);
     setPrintStatus('准备打印');
-    showNotice('info', '内容已清空', '票面内容已重置。设备 SN、SID 和 account_type 保持不变。');
+    showNotice('info', '已清空', '');
   }, [showNotice]);
 
   const printReceipt = useCallback(async ({ developerMode }) => {
@@ -405,7 +406,7 @@ export function usePrinterApp() {
       const validation = validateDeveloperJson(developerJson);
       setDeveloperStatus({ message: validation.message, type: validation.ok ? 'valid' : 'invalid' });
       if (!validation.ok) {
-        showNotice('error', 'JSON 格式错误', `${validation.message} 请修正后再发送。`);
+        showNotice('error', 'JSON 无效', validation.message);
         return;
       }
       developerPayload = validation.value;
@@ -415,12 +416,12 @@ export function usePrinterApp() {
     const requestAccountType = developerMode ? developerPayload.account_type : String(device.accountType).trim();
     const accountTypeText = requestAccountType == null ? '' : String(requestAccountType).trim();
     if (!requestDeviceSn || !requestSid || !accountTypeText || !Number.isFinite(Number(accountTypeText))) {
-      showNotice('error', '还缺少设备信息', developerMode ? '请在请求 JSON 中填写有效的 device_sn、sid 和 account_type，再发送打印请求。' : '请填写有效的设备 SN、设备 SID 和 account_type，再发送打印请求。');
+      showNotice('error', '未配置设备', developerMode ? 'JSON 里需要 device_sn、sid 和 account_type。' : '请先在设置中填写设备。');
       if (developerMode) setDeveloperStatus({ message: 'JSON 中必须包含有效的 device_sn、sid 和 account_type。', type: 'invalid' });
       return;
     }
     setPrinting(true);
-    showNotice('info', '正在发送', '正在连接微信支付打印接口，请稍候。');
+    showNotice('info', '正在打印', '');
     try {
       let items = contentItems;
       if (!developerMode) {
@@ -429,7 +430,7 @@ export function usePrinterApp() {
         for (let index = 0; index < snapshot.length; index += 1) {
           const item = snapshot[index];
           if (item.type !== 'image' || !item.processedDataUrl || item.uploadedUrl) continue;
-          showNotice('info', '正在上传图片', '正在将处理后的图片上传到当前图床，请稍候。');
+          showNotice('info', '正在上传图片', '');
           const uploadResponse = await fetch('/api/image-host/upload', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -472,17 +473,17 @@ export function usePrinterApp() {
       if (typeof responseBody.errcode === 'number' && responseBody.errcode !== 0) {
         throw new Error(responseBody.msg || `接口业务错误码 ${responseBody.errcode}`);
       }
-      showNotice('success', '打印请求已发送', '设备接口返回成功，请检查小票机是否开始出纸。');
+      showNotice('success', '已发送', '');
       setPrintStatus('已发送');
     } catch (error) {
       if (sidExpired) {
-        showNotice('error', 'SID 已失效', developerMode ? '请在请求 JSON 中重新填写有效的 sid 后再发送。' : '请重新填写设备 SID 后再发送。');
+        showNotice('error', 'SID 已失效', '请到设置中更新 SID。');
         setPrintStatus('SID 已失效');
         return;
       }
       if (developerMode) setServerResponse(JSON.stringify({ error: error.message, message: '未收到服务器响应' }, null, 2));
-      const corsHint = error instanceof TypeError ? '浏览器可能拦截了跨域请求（CORS），请确认本地服务正在运行。' : `接口返回异常：${error.message}`;
-      showNotice('error', '打印请求失败', corsHint);
+      const corsHint = error instanceof TypeError ? '请确认本地服务正在运行。' : error.message;
+      showNotice('error', '打印失败', corsHint);
       setPrintStatus('请求失败');
     } finally {
       setPrinting(false);
@@ -497,7 +498,7 @@ export function usePrinterApp() {
     const maxPerMinute = Number.isFinite(Number(telegram.maxPerMinute)) ? Math.max(0, Math.min(100, Math.floor(Number(telegram.maxPerMinute)))) : 2;
     const maxCharsPerTask = Number.isFinite(Number(telegram.maxCharsPerTask)) ? Math.max(0, Math.min(UINT32_MAX, Math.floor(Number(telegram.maxCharsPerTask)))) : 0;
     if (!telegram.apiBase || !telegram.token || !device.sn.trim() || !device.sid.trim() || !String(device.accountType).trim() || !Number.isFinite(Number(device.accountType)) || (telegram.proxyEnabled && !telegram.proxyUrl.trim())) {
-      showNotice('error', '无法启动 Telegram', telegram.proxyEnabled ? '请填写 Telegram API 地址、HTTP 代理地址、Bot Token、设备 SN、设备 SID 和 account_type。' : '请填写 Telegram API 地址、Bot Token、设备 SN、设备 SID 和 account_type。');
+      showNotice('error', '无法开始', telegram.proxyEnabled ? '请填写 API 地址、代理、Token 和设备。' : '请填写 API 地址、Token 和设备。');
       setTelegramRuntime((current) => ({ ...current, pending: false }));
       return;
     }
@@ -540,10 +541,10 @@ export function usePrinterApp() {
         persistTelegramRules(telegram, blacklist);
       }
       setTelegramRuntime((current) => ({ ...current, running: true, status: 'active', last: '监听已启动，正在等待文字、图片或 WebP/WebM sticker。', pending: false }));
-      showNotice('success', 'Telegram 已连接', '机器人正在监听私聊文字、图片和已开启的 WebP/WebM sticker。');
+      showNotice('success', '已开始监听', '');
     } catch (error) {
       setTelegramRuntime((current) => ({ ...current, status: 'error', last: `错误：${error.message}`, pending: false }));
-      showNotice('error', 'Telegram 连接失败', error.message);
+      showNotice('error', '连接失败', error.message);
     }
   }, [blacklist, device, imageHost, persistTelegramRules, showNotice, storageMode, telegram]);
 
@@ -554,10 +555,10 @@ export function usePrinterApp() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || '停止失败');
       setTelegramRuntime((current) => ({ ...current, running: false, status: 'idle', last: '监听已停止。', pending: false }));
-      showNotice('info', 'Telegram 已停止', '机器人已停止监听。');
+      showNotice('info', '已停止', '');
     } catch (error) {
       setTelegramRuntime((current) => ({ ...current, status: 'error', last: `错误：${error.message}`, pending: false }));
-      showNotice('error', 'Telegram 停止失败', error.message);
+      showNotice('error', '停止失败', error.message);
     }
   }, [showNotice]);
 
@@ -569,7 +570,7 @@ export function usePrinterApp() {
       const next = Array.isArray(result.blacklist) ? result.blacklist : blacklist.filter((entry) => String(entry.userId) !== String(userId));
       setBlacklist(next);
       persistTelegramRules(telegram, next);
-      showNotice('success', '已解除封禁', `用户 ${userId} 已从黑名单移除。`);
+      showNotice('success', '已解除', '');
     } catch (error) {
       showNotice('error', '解除封禁失败', error.message);
     }
@@ -582,7 +583,7 @@ export function usePrinterApp() {
 
   const saveImageHost = useCallback(async (formSettings) => {
     if (formSettings.provider === 'cfbed' && !formSettings.baseUrl) {
-      showNotice('error', '无法保存图床设置', '请填写 CloudFlare ImgBed 站点地址。');
+      showNotice('error', '无法保存', '请填写站点地址。');
       return false;
     }
     setSavingHost(true);
@@ -620,15 +621,10 @@ export function usePrinterApp() {
       lastCleanupNotice.current = '';
       const syncResult = await syncImageHostSettings(settings);
       if (syncResult.disabled) return true;
-      const cacheText = settings.provider === 'cfbed'
-        ? (settings.cacheExpireDays === 0 ? '缓存永不过期' : `缓存 ${settings.cacheExpireDays} 天后重新上传`)
-        : '缓存 7 天后重新上传';
-      const deleteText = settings.deleteExpiredCache ? '，并每天本地 0 点（当天启动未检查时补做）自动删除过期远程图片' : '';
-      const providerText = settings.provider === 'cfbed' ? 'CloudFlare ImgBed' : '路过图床';
-      showNotice('success', '图床设置已保存', `后续图片和 Telegram sticker 将上传到${providerText}，${cacheText}${deleteText}。当前配置保存在${targetMode === 'local' ? '本地 config.json' : '当前浏览器'}。`);
+      showNotice('success', '已保存', '');
       return true;
     } catch (error) {
-      showNotice('error', '图床设置保存失败', error.message);
+      showNotice('error', '保存失败', error.message);
       return false;
     } finally {
       autosaveSuspended.current = false;
@@ -639,13 +635,13 @@ export function usePrinterApp() {
   const enterDeveloperMode = useCallback(() => {
     setDeveloperJson(jsonText);
     setDeveloperDirty(false);
-    setDeveloperStatus({ message: 'JSON 可编辑。预览会根据当前 JSON 更新；格式无效时保留上一份有效预览。', type: '' });
+    setDeveloperStatus({ message: '', type: '' });
   }, [jsonText]);
 
   const resetDeveloperJson = useCallback(() => {
     setDeveloperJson(jsonText);
     setDeveloperDirty(false);
-    setDeveloperStatus({ message: 'JSON 已恢复为当前票面内容', type: 'valid' });
+    setDeveloperStatus({ message: '', type: 'valid' });
   }, [jsonText]);
 
   const changeDeveloperJson = useCallback((value) => {
@@ -655,7 +651,7 @@ export function usePrinterApp() {
     const validation = validateDeveloperJson(value);
     const previewIssue = validation.ok ? developerPreviewIssue(validation.value) : '';
     setDeveloperStatus({
-      message: !validation.ok ? validation.message : previewIssue ? `JSON 可以解析，但预览无法显示：${previewIssue}` : 'JSON 格式正确，预览已按 JSON 更新',
+      message: !validation.ok ? validation.message : previewIssue ? `无法预览：${previewIssue}` : '',
       type: validation.ok && !previewIssue ? 'valid' : 'invalid',
     });
   }, [notifyUnsupported]);

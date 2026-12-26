@@ -6,8 +6,8 @@ export default function Modal({ open, title, kicker, onClose, children, wide = f
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className={cn('max-h-[calc(100dvh-2rem)] overflow-auto', wide && 'max-w-2xl')}>
         <DialogHeader>
-          {kicker ? <DialogDescription>{kicker}</DialogDescription> : null}
           <DialogTitle>{title}</DialogTitle>
+          {kicker ? <DialogDescription>{kicker}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}
         </DialogHeader>
         {children}
       </DialogContent>

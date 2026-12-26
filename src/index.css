@@ -99,13 +99,9 @@ img, canvas { max-width: 100%; }
   min-height: 280px;
   display: grid;
   place-items: center;
-  margin-top: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background:
-    linear-gradient(180deg, transparent, rgb(0 0 0 / 0.03)),
-    var(--muted) radial-gradient(color-mix(in srgb, var(--border) 80%, transparent) 0.8px, transparent 0.8px);
-  background-size: auto, 14px 14px;
+  padding: 24px 16px;
+  border-radius: 8px;
+  background: var(--muted);
 }
 .receipt-paper {
   position: relative;
@@ -122,7 +118,7 @@ img, canvas { max-width: 100%; }
   left: 0;
   right: 0;
   height: 10px;
-  background: radial-gradient(circle at 8px 0, transparent 7px, #fffdf8 8px) 0 0 / 16px 10px repeat-x;
+  background: radial-gradient(circle at 8px 0, var(--muted) 7px, #fffdf8 8px) 0 0 / 16px 10px repeat-x;
 }
 .receipt-paper::before { top: -9px; transform: rotate(180deg); }
 .receipt-paper::after { bottom: -9px; }

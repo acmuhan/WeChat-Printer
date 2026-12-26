@@ -65,13 +65,13 @@ export function generatedJson(device, contentItems) {
 
 export function validateDeveloperJson(text) {
   const trimmed = String(text || '').trim();
-  if (!trimmed) return { ok: false, message: '请求 JSON 不能为空。' };
+  if (!trimmed) return { ok: false, message: 'JSON 不能为空' };
   try {
     const value = JSON.parse(trimmed);
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return { ok: false, message: 'JSON 根节点必须是对象。' };
+      return { ok: false, message: 'JSON 根节点必须是对象' };
     }
-    return { ok: true, value, message: 'JSON 格式正确' };
+    return { ok: true, value, message: '' };
   } catch (error) {
     return { ok: false, message: `JSON 格式错误：${error.message}` };
   }

@@ -71,11 +71,11 @@ function loginPage(message = '', status = message ? 401 : 200) {
 </head>
 <body>
   <form method="post" action="/api/login">
-    <h1>小票机打印台</h1>
-    <p>托管站点需要密码才能打开。未登录时不能打印，也不能读取配置。</p>
+    <h1>小票机</h1>
+    <p>输入访问密码</p>
     ${error}
-    <label>访问密码<input name="password" type="password" autocomplete="current-password" required /></label>
-    <button type="submit">进入打印台</button>
+    <label>密码<input name="password" type="password" autocomplete="current-password" required /></label>
+    <button type="submit">进入</button>
   </form>
 </body>
 </html>`, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
