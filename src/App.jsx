@@ -34,7 +34,7 @@ export default function App() {
       '/': ['打印前检查', '请确认设备 SN、SID、account_type 已填写，并确保当前网络可以访问微信支付打印接口。'],
       '/developer': ['开发者模式', '可直接编辑请求 JSON。预览会跟随有效 JSON 更新；格式无效时保留上一份有效预览。'],
       '/listen': ['消息过滤规则', '只打印 Telegram 私聊文字、已开启的图片和 WebP/WebM sticker。群聊、频道和其他类型会被跳过。'],
-      '/settings': ['图床与存储', app.storageMode === 'local' ? '当前从本地 config.json 读取配置。' : '当前使用浏览器存储。保存图床设置后才会切换存储位置。'],
+      '/settings': ['图床与存储', app.hosted ? '托管模式把配置保存在当前浏览器。' : app.storageMode === 'local' ? '当前从本地 config.json 读取配置。' : '当前使用浏览器存储。保存图床设置后才会切换存储位置。'],
     };
     const next = defaults[location.pathname] || defaults['/'];
     const pathChanged = previousPath.current !== location.pathname;
@@ -42,7 +42,7 @@ export default function App() {
     if (app.noticeState.type === 'error') return;
     if (!pathChanged && app.noticeState.title !== '图床与存储') return;
     app.showNotice('info', next[0], next[1]);
-  }, [location.pathname, app.storageMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.pathname, app.storageMode, app.hosted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const serverLabel = app.serverOnline === null
     ? (app.hosted ? '正在检测托管服务' : '正在检测本地服务')
