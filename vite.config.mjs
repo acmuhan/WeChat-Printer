@@ -5,9 +5,10 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const helperFiles = new Set([
-  path.join(root, 'printable-text.js'),
-  path.join(root, 'print-response.js'),
+const helperGlobals = new Map([
+  [path.join(root, 'printable-text.js'), 'PrinterTextCompatibility'],
+  [path.join(root, 'print-response.js'), 'PrinterResponse'],
+  [path.join(root, 'account-type.js'), 'PrinterAccountType'],
 ]);
 
 function umdDefaultExport() {
@@ -15,12 +16,13 @@ function umdDefaultExport() {
     name: 'umd-default-export',
     transform(code, id) {
       const file = id.split('?')[0];
-      if (!helperFiles.has(file)) return null;
+      const globalName = helperGlobals.get(file);
+      if (!globalName) return null;
       return {
         code: `${code}
 const __umdDefault = (typeof module !== 'undefined' && module.exports && Object.keys(module.exports).length)
   ? module.exports
-  : (globalThis.PrinterTextCompatibility || globalThis.PrinterResponse);
+  : globalThis.${globalName};
 export default __umdDefault;
 `,
         map: null,

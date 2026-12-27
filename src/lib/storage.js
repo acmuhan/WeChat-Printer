@@ -12,6 +12,7 @@ import {
   TELEGRAM_PROXY_KEY,
   TELEGRAM_RULES_KEY,
 } from './constants.js';
+import { normalizeAccountType as normalizeStoredAccountType } from './compat.js';
 
 export function readDraft(key) {
   try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
@@ -32,7 +33,8 @@ export function normalizeCacheExpireDays(value) {
 }
 
 export function normalizeAccountType(value) {
-  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : 2;
+  const normalized = normalizeStoredAccountType(value, 2);
+  return normalized === '' ? 2 : normalized;
 }
 
 export function readSavedDevices({ storageMode, localConfig, deviceDraft }) {

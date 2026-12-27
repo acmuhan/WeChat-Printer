@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import printerText from '../printable-text.js';
 import printerResponse from '../print-response.js';
+import printerAccountType from '../account-type.js';
 import imageProxy from '../image-proxy.js';
 import telegramLayout from '../telegram-layout.js';
 import {
@@ -28,6 +29,7 @@ import {
 
 const printableText = printerText.printableText;
 const printApiResult = printerResponse.printApiResult;
+const { hasAccountType, normalizeAccountType } = printerAccountType;
 const STATE_KEY = 'listener';
 const MAX_LOGS = 200;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -364,9 +366,9 @@ async function startTelegram(request, env) {
   if (!env.TELEGRAM_STATE) return json({ error: '托管 Telegram 需要绑定 KV 命名空间 TELEGRAM_STATE' }, 400);
   if (!env.TELEGRAM_LISTENER) return json({ error: '托管 Telegram 需要绑定 Durable Object TELEGRAM_LISTENER' }, 400);
   const body = await request.json().catch(() => ({}));
-  const accountType = Number(body.account_type);
-  if (!body.token || !body.sid || !body.device_sn || !Number.isFinite(accountType)) {
-    return json({ error: 'token、设备 SN、SID 和 account_type 都不能为空且 account_type 必须是数字' }, 400);
+  const accountType = normalizeAccountType(body.account_type, null);
+  if (!body.token || !body.sid || !body.device_sn || !hasAccountType(accountType)) {
+    return json({ error: 'token、设备 SN、SID 和 account_type 都不能为空' }, 400);
   }
   if (body.proxy_enabled) return json({ error: '托管模式不支持 Telegram HTTP 代理，请关闭代理后再启动。' }, 400);
   const state = await readState(env);

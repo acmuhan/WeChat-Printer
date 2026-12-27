@@ -1,4 +1,4 @@
-import { printableText } from './compat.js';
+import { accountTypeForPayload, printableText } from './compat.js';
 import { clamp } from './ids.js';
 import { tableColumnWidth, textColumnValues } from './textLayout.js';
 
@@ -54,7 +54,7 @@ export function buildPayload(device, contentItems) {
   return {
     device_sn: device.sn.trim(),
     ad_content: { user_define_template: { root } },
-    account_type: Number(device.accountType),
+    account_type: accountTypeForPayload(device.accountType),
     sid: device.sid.trim(),
   };
 }

@@ -4,13 +4,14 @@ import { Copy, Printer, RotateCcw } from 'lucide-react';
 import ContentEditor from '../components/ContentEditor.jsx';
 import CropModal from '../components/CropModal.jsx';
 import ReceiptPreview from '../components/ReceiptPreview.jsx';
+import { isDeviceConfigured } from '../lib/compat.js';
 import { developerPreviewIssue, validateDeveloperJson } from '../lib/payload.js';
 import { Button } from '../components/ui/button.jsx';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog.jsx';
 import { Textarea } from '../components/ui/textarea.jsx';
 
 function deviceReady(device) {
-  return Boolean(device.sn.trim() && device.sid.trim() && String(device.accountType).trim() && Number.isFinite(Number(device.accountType)));
+  return isDeviceConfigured(device);
 }
 
 export default function PrintView({ app, developerMode }) {

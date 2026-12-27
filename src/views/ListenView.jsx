@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { isDeviceConfigured } from '../lib/compat.js';
 import { Radio, Square } from 'lucide-react';
 import { Button } from '../components/ui/button.jsx';
 import { Input } from '../components/ui/input.jsx';
@@ -25,7 +26,7 @@ export default function ListenView({ app }) {
   const statusLabel = { active: '监听中', retrying: '重试中', error: '异常', idle: '未连接' }[app.telegramRuntime.status] || '未连接';
   const adminValue = Array.isArray(app.telegram.adminUserIds) ? app.telegram.adminUserIds.join(', ') : (app.telegram.adminUserIds || '');
   const penalties = app.telegram.rateLimitPenaltyMinutes || [2, 10, 1440];
-  const deviceReady = Boolean(app.device.sn.trim() && app.device.sid.trim() && String(app.device.accountType).trim());
+  const deviceReady = isDeviceConfigured(app.device);
 
   return (
     <>

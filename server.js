@@ -9,6 +9,7 @@ const { printableText, unsupportedCharacters } = require('./printable-text');
 const { telegramPrintNodes, telegramContentNodes, telegramQrAllowed } = require('./telegram-layout');
 const { isSidExpired } = require('./print-response');
 const { imageProxyHeaders, resolveImageType } = require('./image-proxy');
+const { hasAccountType, normalizeAccountType } = require('./account-type');
 const {
   MAX_PREVIEW_LENGTH,
   MAX_MESSAGES,
@@ -67,14 +68,6 @@ const DEFAULT_APP_CONFIG = {
   },
   imageHost: { provider: DEFAULT_IMAGE_HOST, cacheExpireDays: DEFAULT_CACHE_EXPIRE_DAYS, deleteExpiredCache: false },
 };
-
-function normalizeAccountType(value, fallback = 2) {
-  if (value === undefined || value === null) return fallback;
-  const text = String(value).trim();
-  if (!text) return '';
-  const number = Number(text);
-  return Number.isFinite(number) ? number : fallback;
-}
 
 function mergeConfig(raw = {}) {
   const source = raw && typeof raw === 'object' ? raw : {};
@@ -2031,7 +2024,7 @@ async function startTelegram(req, res) {
     try {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
       const accountType = normalizeAccountType(body.account_type, null);
-      if (!body.token || !body.sid || !body.device_sn || accountType === null || accountType === '') throw new Error('token、设备 SN、SID 和 account_type 都不能为空且 account_type 必须是数字');
+      if (!body.token || !body.sid || !body.device_sn || !hasAccountType(accountType)) throw new Error('token、设备 SN、SID 和 account_type 都不能为空');
       const apiBase = normalizeTelegramApiBase(body.api_base);
       const proxyUrl = body.proxy_enabled ? normalizeTelegramProxy(body.proxy_url) : '';
       if (body.proxy_enabled && !proxyUrl) throw new Error('已开启 HTTP 代理，请填写代理地址');
