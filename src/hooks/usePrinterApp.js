@@ -379,7 +379,7 @@ export function usePrinterApp() {
     }
     const sn = payload && payload.device_sn != null ? String(payload.device_sn).trim() : '';
     const sid = payload && payload.sid != null ? String(payload.sid).trim() : '';
-    const accountType = payload && payload.account_type != null ? accountTypeText(payload.account_type) : '';
+    const accountType = payload && hasAccountType(payload.account_type) ? accountTypeText(payload.account_type) : '';
     if (!sn || !sid || !hasAccountType(accountType)) {
       showNotice('error', '导入失败', '需要 device_sn、sid 和 account_type。');
       return false;

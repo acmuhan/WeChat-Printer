@@ -3,18 +3,26 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = helpers;
   if (root) root.PrinterAccountType = helpers;
 })(typeof globalThis !== 'undefined' ? globalThis : this, () => {
+  function isSupportedAccountType(value) {
+    return (typeof value === 'string' && value.trim() !== '')
+      || (typeof value === 'number' && Number.isFinite(value));
+  }
+
   function accountTypeText(value) {
-    return value == null ? '' : String(value).trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    if (typeof value === 'string') return value.trim();
+    return '';
   }
 
   function hasAccountType(value) {
-    return accountTypeText(value) !== '';
+    return isSupportedAccountType(value);
   }
 
   function normalizeAccountType(value, fallback = 2) {
     if (value === undefined || value === null) return fallback;
+    if (typeof value === 'string' && value.trim() === '') return '';
+    if (!isSupportedAccountType(value)) return fallback;
     const text = accountTypeText(value);
-    if (!text) return '';
     const number = Number(text);
     return Number.isFinite(number) ? number : text;
   }
@@ -33,6 +41,7 @@
   return {
     accountTypeText,
     hasAccountType,
+    isSupportedAccountType,
     normalizeAccountType,
     accountTypeForPayload,
     isDeviceConfigured,
