@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { containsUnsupportedText, isSidExpired } from '../lib/compat.js';
+import { accountTypeText, containsUnsupportedText, hasAccountType, isDeviceConfigured, isSidExpired } from '../lib/compat.js';
 import {
   API_URL,
   DEFAULT_IMAGE_HOST,
@@ -328,8 +328,8 @@ export function usePrinterApp() {
   const saveDevice = useCallback(() => {
     const sn = device.sn.trim();
     const sid = device.sid.trim();
-    const accountType = String(device.accountType).trim();
-    if (!sn || !sid || !accountType || !Number.isFinite(Number(accountType))) {
+    const accountType = accountTypeText(device.accountType);
+    if (!sn || !sid || !hasAccountType(accountType)) {
       showNotice('error', '无法保存', '请填写 SN、SID 和 account_type。');
       return;
     }
@@ -379,8 +379,8 @@ export function usePrinterApp() {
     }
     const sn = payload && payload.device_sn != null ? String(payload.device_sn).trim() : '';
     const sid = payload && payload.sid != null ? String(payload.sid).trim() : '';
-    const accountType = payload && payload.account_type != null ? String(payload.account_type).trim() : '';
-    if (!sn || !sid || !accountType || !Number.isFinite(Number(accountType))) {
+    const accountType = payload && payload.account_type != null ? accountTypeText(payload.account_type) : '';
+    if (!sn || !sid || !hasAccountType(accountType)) {
       showNotice('error', '导入失败', '需要 device_sn、sid 和 account_type。');
       return false;
     }
@@ -413,9 +413,8 @@ export function usePrinterApp() {
     }
     const requestDeviceSn = developerMode ? String(developerPayload.device_sn || '').trim() : device.sn.trim();
     const requestSid = developerMode ? String(developerPayload.sid || '').trim() : device.sid.trim();
-    const requestAccountType = developerMode ? developerPayload.account_type : String(device.accountType).trim();
-    const accountTypeText = requestAccountType == null ? '' : String(requestAccountType).trim();
-    if (!requestDeviceSn || !requestSid || !accountTypeText || !Number.isFinite(Number(accountTypeText))) {
+    const requestAccountType = developerMode ? developerPayload.account_type : device.accountType;
+    if (!requestDeviceSn || !requestSid || !hasAccountType(requestAccountType)) {
       showNotice('error', '未配置设备', developerMode ? 'JSON 里需要 device_sn、sid 和 account_type。' : '请先在设置中填写设备。');
       if (developerMode) setDeveloperStatus({ message: 'JSON 中必须包含有效的 device_sn、sid 和 account_type。', type: 'invalid' });
       return;
@@ -497,7 +496,7 @@ export function usePrinterApp() {
       : String(telegram.adminUserIds || '').split(',').map((value) => value.trim()).filter(Boolean);
     const maxPerMinute = Number.isFinite(Number(telegram.maxPerMinute)) ? Math.max(0, Math.min(100, Math.floor(Number(telegram.maxPerMinute)))) : 2;
     const maxCharsPerTask = Number.isFinite(Number(telegram.maxCharsPerTask)) ? Math.max(0, Math.min(UINT32_MAX, Math.floor(Number(telegram.maxCharsPerTask)))) : 0;
-    if (!telegram.apiBase || !telegram.token || !device.sn.trim() || !device.sid.trim() || !String(device.accountType).trim() || !Number.isFinite(Number(device.accountType)) || (telegram.proxyEnabled && !telegram.proxyUrl.trim())) {
+    if (!telegram.apiBase || !telegram.token || !isDeviceConfigured(device) || (telegram.proxyEnabled && !telegram.proxyUrl.trim())) {
       showNotice('error', '无法开始', telegram.proxyEnabled ? '请填写 API 地址、代理、Token 和设备。' : '请填写 API 地址、Token 和设备。');
       setTelegramRuntime((current) => ({ ...current, pending: false }));
       return;
@@ -530,7 +529,7 @@ export function usePrinterApp() {
           token: telegram.token.trim(),
           device_sn: device.sn.trim(),
           sid: device.sid.trim(),
-          account_type: String(device.accountType).trim(),
+          account_type: accountTypeText(device.accountType),
         }),
       });
       const result = await response.json();

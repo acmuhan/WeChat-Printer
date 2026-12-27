@@ -58,7 +58,7 @@ node start-local.js
 
 ## 第一次使用
 
-1. “文本打印”的“设备与接口”中填写设备 SN、SID 和 `account_type`；三项都必填。
+1. “文本打印”的“设备与接口”中填写设备 SN、SID 和 `account_type`；三项都必填。`account_type` 可以是数字（例如 `2`），也可以是抓包得到的字符串（例如 `kAccountTypeWeChat`、`kAccountTypeSJT`）。
 2. 也可以点击“从 JSON 导入”，粘贴包含这三项的请求 JSON，自动保存并选中设备。
 3. 添加对应节点，检查预览，点击“发送打印”即可。
 4. 如需 Telegram 转发：在“消息监听”填写 Bot Token；设备 SN、SID 和 `account_type` 会复用“文本打印”中的唯一 `device`，点击“开始监听”即可。

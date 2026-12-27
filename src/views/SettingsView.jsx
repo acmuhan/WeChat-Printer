@@ -53,7 +53,7 @@ export default function SettingsView({ app }) {
         <h2 className="text-sm font-medium">设备</h2>
         <div className="space-y-2"><Label>SN</Label><Input value={app.device.sn} onChange={(event) => app.updateDevice({ sn: event.target.value })} placeholder="机身标签上的 SN" autoComplete="off" /></div>
         <div className="space-y-2"><Label>SID</Label><Input value={app.device.sid} onChange={(event) => app.updateDevice({ sid: event.target.value })} placeholder="设备后台中的 SID" autoComplete="off" /></div>
-        <div className="space-y-2"><Label>account_type</Label><Input value={app.device.accountType} inputMode="numeric" onChange={(event) => app.updateDevice({ accountType: event.target.value })} placeholder="2" autoComplete="off" /></div>
+        <div className="space-y-2"><Label>account_type</Label><Input value={app.device.accountType} onChange={(event) => app.updateDevice({ accountType: event.target.value })} placeholder="2 或 kAccountTypeSJT" autoComplete="off" /></div>
         {app.savedDevices.length ? (
           <div className="space-y-2">
             <Label>已保存</Label>
